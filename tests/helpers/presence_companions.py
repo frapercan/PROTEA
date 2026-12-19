@@ -37,8 +37,10 @@ class CompanionExtras:
     symbols: Mapping[str, str] = field(default_factory=dict)
     #: whole GAF lines appended (other databases, non-members).
     lines: Sequence[str] = ()
-    #: accessions added to the any-row set as if chosen at this snapshot.
-    planted: Sequence[str] = ()
+    #: accessions added to the any-row set, each with the release declared to have put it
+    #: there: a release after the snapshot is a set file that is not the snapshot's, and the
+    #: snapshot's own release is a set the store's members cannot account for.
+    planted: Mapping[str, int] = field(default_factory=dict)
 
 
 def gaf_line(*columns: str) -> str:
@@ -115,16 +117,21 @@ def with_companions(
     """Write each snapshot's companion and turn ``snapshot_list`` into a format-2 list."""
     declared: dict[str, Any] = json.loads(snapshot_list.read_text(encoding="utf-8"))
     by_release = {spec.release: spec for spec in specs}
-    earlier: set[str] = set()
+    earlier: dict[str, int] = {}
     for entry in declared["snapshots"]:
         release = int(entry["release"])
         photo = Path(entry["photo"])
         extra = (extras or {}).get(release, CompanionExtras())
-        earlier |= _accessions(photo / "members.parquet")
+        for accession in _accessions(photo / "members.parquet"):
+            earlier.setdefault(accession, release)
         paired = _accessions(photo / "sequences.parquet")
+        mine = dict(earlier)
+        for accession in paired:
+            mine.setdefault(accession, release)
+        mine.update(extra.planted)
         chosen = PresenceSet(
             name=presence_list,
-            accessions=earlier | paired | set(extra.planted),
+            declared=mine,
             paired=paired,
             sources={"list": f"{presence_list}.tsv"},
         )

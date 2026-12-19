@@ -663,7 +663,10 @@ def _write_content(
     )
     written_sides = None
     if companions is not None and hashed is not None:
-        written_sides = Sides(companions, SideWriter(staging, work, parts, hashed))
+        written_sides = Sides(
+            companions,
+            SideWriter(staging, work, parts, hashed, [s.release for s in request.snapshots]),
+        )
     try:
         if written_sides is not None:
             written_sides.writer.spill(

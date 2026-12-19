@@ -254,6 +254,8 @@ class SideTotals:
     outside: Counter[str] = field(default_factory=Counter)
     class_changes: Counter[tuple[int, int, int, int]] = field(default_factory=Counter)
     chosen_after: Counter[int] = field(default_factory=Counter)
+    without_member_row: Counter[int] = field(default_factory=Counter)
+    declared_by_a_release_not_held: Counter[int] = field(default_factory=Counter)
     census: list[pa.Table] = field(default_factory=list)
     mapping_census: list[dict[str, Any]] = field(default_factory=list)
     relations: RelationCounts = field(default_factory=RelationCounts)
@@ -265,13 +267,23 @@ class SideTotals:
         self.outside.update(found.outside)
         self.class_changes.update(found.class_changes)
         self.chosen_after.update(found.chosen_after)
+        self.without_member_row.update(found.without_member_row)
+        self.declared_by_a_release_not_held.update(found.declared_by_a_release_not_held)
 
 
 class SideWriter:
     """The side files of one build, written partition by partition."""
 
-    def __init__(self, folder: Path, work: Path, partitions: int, hashed: HashedCounts) -> None:
+    def __init__(
+        self,
+        folder: Path,
+        work: Path,
+        partitions: int,
+        hashed: HashedCounts,
+        releases: Sequence[int] = (),
+    ) -> None:
         self.folder = folder
+        self.releases = tuple(releases)
         self.totals = SideTotals()
         self.spills = CompanionSpills(
             sides=spill.Spill(work, "sides", SIDE_SPILL_SCHEMA, partitions),
@@ -321,7 +333,7 @@ class SideWriter:
             self._ambiguous = self.totals.electronic.ambiguous_probe()
         found = SideReduction()
         reduce_key_sides(keys_spill, keys, self._defaults, self._ambiguous, found)
-        reduce_spilled_sides(self.spills.sides.read(index), keys, members, found)
+        reduce_spilled_sides(self.spills.sides.read(index), keys, members, self.releases, found)
         for name in _BY_ACCESSION:
             self._writers[name].write(found.tables[name])
         self.totals.add(found)
@@ -503,25 +515,36 @@ def side_checks(folder: Path, snapshots: Sequence[Snapshot], totals: SideTotals)
             "relation_rows": totals.relations.rows[s.ordinal],
             "electronic_references": totals.electronic.record(s.ordinal),
             "applied_mappings_census": totals.mapping_census[s.ordinal],
+            "set_declared_by_a_release_not_held": totals.declared_by_a_release_not_held[s.ordinal],
             "side_rows": {name: decoded[name][s.ordinal] for name in sorted(decoded)},
         }
         for s in snapshots
     ]
-    refusals = {
-        "side_rows_outside_their_keys": {n: c for n, c in sorted(totals.outside.items()) if c},
-        "side_tables_not_reproduced": differ,
-        "gaf_presence_chosen_after_its_snapshot": {
-            str(release[o]): n for o, n in sorted(totals.chosen_after.items()) if n
-        },
-        "applied_mappings_disagree_with_the_census": [
-            release[i] for i, record in enumerate(totals.mapping_census) if not record["agrees"]
-        ],
-    }
     return {
         "records": records,
         "relation_seams": seams,
         "electronic_references_kept": totals.electronic.kept(release),
-        "refusals": refusals,
+        "refusals": _side_refusals(totals, release, differ),
+    }
+
+
+def _by_release(counted: Counter[int], release: Sequence[int]) -> dict[str, int]:
+    """A count per snapshot ordinal, named by its release, with the empty ones left out."""
+    return {str(release[o]): n for o, n in sorted(counted.items()) if n}
+
+
+def _side_refusals(
+    totals: SideTotals, release: Sequence[int], differ: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """What refuses a store of format 2 over its side tables (invariants 36, 40, 41)."""
+    return {
+        "side_rows_outside_their_keys": {n: c for n, c in sorted(totals.outside.items()) if c},
+        "side_tables_not_reproduced": differ,
+        "gaf_presence_chosen_after_its_snapshot": _by_release(totals.chosen_after, release),
+        "gaf_presence_without_its_member_row": _by_release(totals.without_member_row, release),
+        "applied_mappings_disagree_with_the_census": [
+            release[i] for i, record in enumerate(totals.mapping_census) if not record["agrees"]
+        ],
     }
 
 

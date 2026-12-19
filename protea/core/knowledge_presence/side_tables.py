@@ -43,6 +43,12 @@ declared list: ``set`` bits when the accession is in the set chosen at the snaps
 ``any_row`` bits when the GAF holds a row of it). Every side row is held only where its key
 (or, for an entry, its accession's membership) is (invariant 41).
 
+The set's own check reads the release each accession was declared by, which the companion
+writes beside it: the release AFTER the snapshot refuses the store, and so does a release the
+store holds whose members do not name the accession by then. A declaring list may be longer
+than the list the store is built from, so a release the store does not hold is ordinary and is
+counted per snapshot rather than refused.
+
 Standard library and ``pyarrow`` only.
 """
 
@@ -51,7 +57,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Any, Final
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -203,6 +209,8 @@ class SideReduction:
     #: The distinct (extension set, snapshot) of the partition.
     extension_sets: pa.Table | None = None
     chosen_after: Counter[int] = field(default_factory=Counter)
+    without_member_row: Counter[int] = field(default_factory=Counter)
+    declared_by_a_release_not_held: Counter[int] = field(default_factory=Counter)
 
 
 def _relations(spill: pa.Table, defaults: pa.Table, found: SideReduction) -> pa.Table:
@@ -325,10 +333,14 @@ def _of_kind(sides: pa.Table, kind: int) -> pa.Table:
 
 
 def reduce_spilled_sides(
-    sides: pa.Table, keys: pa.Table, members: pa.Table, found: SideReduction
+    sides: pa.Table,
+    keys: pa.Table,
+    members: pa.Table,
+    releases: Sequence[int],
+    found: SideReduction,
 ) -> None:
     """The side tables a partition's side spill holds: the companion's extensions, isoforms,
-    entries and any-row set (format 2)."""
+    entries and any-row set (format 2); ``releases`` are the store's own, in snapshot order."""
     for kind, name, value in (
         (EXTENSION, "extensions.parquet", "extension_set"),
         (ISOFORM, "isoforms.parquet", "isoform"),
@@ -355,13 +367,46 @@ def reduce_spilled_sides(
         }
     ).cast(ENTRIES_SCHEMA)
     found.outside["entries.parquet"] += words_outside(reduced, membership, ["accession"])
-    found.tables["gaf_presence.parquet"] = _gaf_presence(_of_kind(sides, GAF_SET), members, found)
+    found.tables["gaf_presence.parquet"] = _gaf_presence(
+        _of_kind(sides, GAF_SET), members, releases, found
+    )
 
 
-def _gaf_presence(rows: pa.Table, members: pa.Table, found: SideReduction) -> pa.Table:
-    """The any-row set and its rows; invariant 41's choice at the snapshot checked: an
-    accession in the set at ``s`` is in ``s``'s paired Swiss-Prot or a member at or before
-    ``s`` (``flag`` is the any-row bit, ``value`` ``paired`` for the paired release)."""
+def _count_by_snapshot(
+    snapshots: pa.ChunkedArray | pa.Array, kept: Any, found: Counter[int]
+) -> None:
+    """Each kept row counted against the snapshot it is held at."""
+    mine = pc.filter(snapshots, kept)
+    if not len(mine):
+        return
+    counted = pa.table({"snapshot": mine}).group_by("snapshot").aggregate([("snapshot", "count")])
+    for ordinal, n in zip(
+        counted.column("snapshot").to_pylist(),
+        counted.column("snapshot_count").to_pylist(),
+        strict=True,
+    ):
+        found[int(ordinal)] += int(n)
+
+
+def _gaf_presence(
+    rows: pa.Table, members: pa.Table, releases: Sequence[int], found: SideReduction
+) -> pa.Table:
+    """The any-row set and its rows; invariant 41's choice at the snapshot checked.
+
+    An accession is in the set at ``s`` because ``s``'s own paired Swiss-Prot holds it, which
+    the companion checked against the photo, or because a declared release put it there.
+    ``flag`` is the any-row bit; ``value`` is ``paired`` or the release that declared it. The
+    reduction counts three things, the first two of which refuse the store:
+
+    - ``chosen_after``: a release AFTER the snapshot declared it, which the companion builds
+      so that it cannot happen, so a count here means the set file is not the snapshot's;
+    - ``without_member_row``: the declaring release is one this store holds, so the store's
+      own members must name the accession at or before the snapshot, and do not;
+    - ``declared_by_a_release_not_held``: the declaring release is one this store does not
+      hold, which a declaring list longer than the store's list makes ordinary (the back
+      extension). The store cannot check these against its own rows and records how many
+      there are, release by release, rather than refusing them.
+    """
     found.distinct["gaf_presence.parquet"] = per_snapshot(rows, ["accession"])
     chosen = presence_of(rows, ["accession"])
     seen = presence_of(rows.filter(rows.column("flag")), ["accession"]).rename_columns(
@@ -380,17 +425,28 @@ def _gaf_presence(rows: pa.Table, members: pa.Table, found: SideReduction) -> pa
             "any_row_high": pc.fill_null(table.column("any_row_high"), zero),
         }
     ).sort_by([("accession", "ascending")])
-    first = members.group_by("accession").aggregate([("snapshot", "min")])
     unpaired = rows.filter(pc.not_equal(rows.column("value"), "paired")).select(
-        ["accession", "snapshot"]
+        ["accession", "snapshot", "value"]
     )
-    joined = unpaired.join(first, "accession", join_type="left outer")
-    early = pc.or_kleene(
+    held = pa.array(releases, pa.int32())
+    declared = pc.cast(unpaired.column("value"), pa.int32())
+    at = pc.take(held, pc.cast(unpaired.column("snapshot"), pa.int32()))
+    after = pc.greater(declared, at)
+    _count_by_snapshot(unpaired.column("snapshot"), after, found.chosen_after)
+    ours = pc.and_(pc.is_in(declared, value_set=held), pc.invert(after))
+    _count_by_snapshot(
+        unpaired.column("snapshot"),
+        pc.invert(pc.or_(ours, after)),
+        found.declared_by_a_release_not_held,
+    )
+    first = members.group_by("accession").aggregate([("snapshot", "min")])
+    mine = unpaired.filter(ours).select(["accession", "snapshot"])
+    joined = mine.join(first, "accession", join_type="left outer")
+    missing = pc.or_kleene(
         pc.is_null(joined.column("snapshot_min")),
         pc.greater(joined.column("snapshot_min"), joined.column("snapshot")),
     )
-    for ordinal in pc.filter(joined.column("snapshot"), early).to_pylist():
-        found.chosen_after[int(ordinal)] += 1
+    _count_by_snapshot(joined.column("snapshot"), missing, found.without_member_row)
     return table.cast(GAF_PRESENCE_SCHEMA)
 
 

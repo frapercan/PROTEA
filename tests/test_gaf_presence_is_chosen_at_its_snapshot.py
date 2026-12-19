@@ -79,7 +79,7 @@ def test_the_set_holds_earlier_members_and_the_paired_swissprot_only(tmp_path: P
     chosen = presence_set(lattice, 211, 142, root, {})
     assert isinstance(chosen, PresenceSet)
     assert chosen.name == "lattice"
-    assert chosen.accessions == {
+    assert set(chosen.declared) == {
         "Q00125",
         "Q00136",
         "P11111",
@@ -88,7 +88,7 @@ def test_the_set_holds_earlier_members_and_the_paired_swissprot_only(tmp_path: P
         "P44444",
     }
     # A0A001 holds rows at 142 but is admitted by no snapshot at or before it: no row.
-    assert "A0A001" not in chosen.accessions
+    assert "A0A001" not in chosen.declared
 
 
 def test_an_accession_first_admitted_later_has_no_row_before_it(tmp_path: Path) -> None:
@@ -117,7 +117,7 @@ def test_a_failed_earlier_snapshot_adds_no_member(tmp_path: Path) -> None:
     write_ended(root / "125", "failed")
     chosen = presence_set(lattice, 211, 142, root, {})
     assert isinstance(chosen, PresenceSet)
-    assert "Q00125" not in chosen.accessions
+    assert "Q00125" not in chosen.declared
     assert chosen.sources["members_sha256"]["125"] == "skipped: failed"
 
 
@@ -167,7 +167,7 @@ def test_a_loaded_photo_is_read_from_its_own_folder(tmp_path: Path) -> None:
     _members(elsewhere, ["Q99125"])
     chosen = presence_set(lattice, 211, 142, root, {125: elsewhere})
     assert isinstance(chosen, PresenceSet)
-    assert "Q99125" in chosen.accessions and "Q00125" not in chosen.accessions
+    assert "Q99125" in chosen.declared and "Q00125" not in chosen.declared
 
 
 def test_each_declared_list_writes_its_own_file(tmp_path: Path) -> None:
@@ -279,12 +279,16 @@ def test_the_checks_exit_0_only_for_the_answer_that_lets_the_gaf_go(tmp_path: Pa
         assert broken.returncode not in (0, KEEP_EXIT) and not broken.stdout
 
 
-def _store_list(tmp_path: Path, *, plant: bool = False) -> Path:
+def _store_list(tmp_path: Path, *, declared_by: int | None = None) -> Path:
+    """The scenario's list; ``declared_by`` plants R66666 in the set of 160 as declared by
+    that release, which is only admitted as a member at 183."""
     from tests.helpers.presence_companions import CompanionExtras, with_companions
     from tests.helpers.presence_photos import scenario_specs, write_snapshot_list
 
     specs = scenario_specs()
-    planted = {160: CompanionExtras(planted=["R66666"])} if plant else {}
+    planted = (
+        {160: CompanionExtras(planted={"R66666": declared_by})} if declared_by is not None else {}
+    )
     return with_companions(write_snapshot_list(tmp_path, 194, specs), specs, planted)
 
 
@@ -303,11 +307,39 @@ def test_a_store_holds_no_any_row_bit_before_an_accession_is_chosen(tmp_path: Pa
 
 
 def test_a_store_refuses_a_set_chosen_after_its_snapshot(tmp_path: Path) -> None:
+    """A set file of 160 that names a release after it is not the set file of 160."""
     from tests.helpers.presence_photos import build_from
 
-    _, manifest = build_from(tmp_path, _store_list(tmp_path, plant=True))
+    _, manifest = build_from(tmp_path, _store_list(tmp_path, declared_by=183))
     assert manifest["status"] == "refused"
     assert manifest["refusals"]["gaf_presence_chosen_after_its_snapshot"] == {"160": 1}
+    assert manifest["refusals"]["gaf_presence_without_its_member_row"] == {}
+
+
+def test_a_store_refuses_a_set_its_own_members_cannot_account_for(tmp_path: Path) -> None:
+    """160 declares the accession itself, so the store's own members must name it by 160."""
+    from tests.helpers.presence_photos import build_from
+
+    _, manifest = build_from(tmp_path, _store_list(tmp_path, declared_by=160))
+    assert manifest["status"] == "refused"
+    assert manifest["refusals"]["gaf_presence_without_its_member_row"] == {"160": 1}
+    assert manifest["refusals"]["gaf_presence_chosen_after_its_snapshot"] == {}
+
+
+def test_a_store_records_a_set_a_release_it_does_not_hold_declared(tmp_path: Path) -> None:
+    """The back extension: a release the store does not hold declared the accession, which
+    the store counts, release by release, and does not refuse."""
+    from tests.helpers.presence_photos import build_from
+
+    _, manifest = build_from(tmp_path, _store_list(tmp_path, declared_by=142))
+    assert manifest["status"] == "complete"
+    assert manifest["refusals"]["gaf_presence_chosen_after_its_snapshot"] == {}
+    assert manifest["refusals"]["gaf_presence_without_its_member_row"] == {}
+    counted = {
+        s["release"]: s["sides"]["set_declared_by_a_release_not_held"]
+        for s in manifest["snapshots"]
+    }
+    assert counted == {160: 1, 172: 0, 183: 0, 194: 0}
 
 
 def test_a_store_reads_only_its_own_lists_files(tmp_path: Path) -> None:
@@ -319,4 +351,28 @@ def test_a_store_reads_only_its_own_lists_files(tmp_path: Path) -> None:
     declared["presence_list"] = "series"
     listed.write_text(json.dumps(declared), encoding="utf-8")
     with pytest.raises(StoreRefused, match="gaf_presence.series.json does not exist"):
+        build_from(tmp_path, listed)
+
+
+def test_a_store_refuses_an_any_row_file_written_before_the_release_was_recorded(
+    tmp_path: Path,
+) -> None:
+    """A set file of the older shape names no release beside its accessions."""
+    from protea.core.file_stage import file_sha256
+    from protea.core.knowledge_presence.snapshots import StoreRefused
+    from tests.helpers.presence_photos import build_from
+
+    listed = _store_list(tmp_path)
+    declared = json.loads(listed.read_text(encoding="utf-8"))
+    folder = Path(declared["snapshots"][0]["companion"])
+    older = folder / "gaf_presence.lattice.parquet"
+    pq.write_table(pq.read_table(older).drop_columns(["declared_by"]), older)
+    assert "declared_by" not in pq.read_schema(older).names
+    # The record is rewritten with it, so the file hashes as its own record says and only
+    # the missing release is left to refuse the store.
+    record_path = folder / "gaf_presence.lattice.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["files"][older.name] = file_sha256(older)
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(StoreRefused, match="names no release beside its accessions"):
         build_from(tmp_path, listed)

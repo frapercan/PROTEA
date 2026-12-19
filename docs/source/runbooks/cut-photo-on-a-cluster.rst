@@ -446,7 +446,8 @@ before.
    ``gaf_presence.<list>.parquet`` (``lattice`` for the lookback lattice, ``series`` for
    the series lists): the accessions of the release's paired Swiss-Prot and the members
    of it and of every earlier snapshot of the declared list, each with whether the GAF
-   holds a row for it (invariant 41). The pass waits until every earlier snapshot of the
+   holds a row for it and with the earliest declared release that put it there, which a
+   store checks the set against (invariant 41). The pass waits until every earlier snapshot of the
    list has its ``snapshot.json``. A loaded photo's members are read from its own folder,
    named in ``<photos>/photo_folders.tsv`` (``<release><TAB><folder>``; any release not
    named there is ``<photos>/<release>``). When the companion of the same GAF is already

@@ -121,10 +121,19 @@ class GafRead:
 
 @dataclass
 class PresenceSet:
-    """The accessions an any-row file reports on, chosen at its snapshot."""
+    """The accessions an any-row file reports on, chosen at its snapshot.
+
+    ``declared`` names, for each accession, the EARLIEST declared release that put it in:
+    the first release of the declaring list, at or before the snapshot, whose members hold
+    it, or the snapshot's own release when only its paired Swiss-Prot does. A declaring
+    list may be longer than the release list that reads it (``release_series.tsv`` reads
+    the set of ``release_series_with_back_extension.tsv``), so an accession can be declared
+    by a release no store of that list holds; the release it was declared by is written
+    down beside it, and a store checks the set against it.
+    """
 
     name: str
-    accessions: set[str] = field(default_factory=set)
+    declared: dict[str, int] = field(default_factory=dict)
     paired: set[str] = field(default_factory=set)
     sources: dict[str, Any] = field(default_factory=dict)
 
@@ -180,6 +189,31 @@ def presence_set(
     if waiting:
         return waiting
     chosen = PresenceSet(name=name)
+    members = _declared_members(chosen, rows, photos_root, folders)
+    sequences = folders.get(release, photos_root / str(release)) / "sequences.parquet"
+    if not sequences.is_file():
+        raise CompanionRefused(f"the photo of {release} has no sequences.parquet")
+    chosen.paired.update(_column(sequences, "accession"))
+    for accession in chosen.paired:
+        chosen.declared.setdefault(accession, release)
+    chosen.sources = {
+        "list": declaring.name,
+        "list_sha256": file_sha256(declaring),
+        "members_sha256": members,
+        "paired_swissprot_sha256": file_sha256(sequences),
+    }
+    return chosen
+
+
+def _declared_members(
+    chosen: PresenceSet,
+    rows: Sequence[Any],
+    photos_root: Path,
+    folders: dict[int, Path],
+) -> dict[str, str]:
+    """Every listed release's members into ``chosen``, each accession declared by the
+    earliest of them that holds it, and each release's members file by its sha256 (or why
+    it was skipped: a snapshot that did not end complete or refused adds no member)."""
     members: dict[str, str] = {}
     for row in rows:
         ended = json.loads((photos_root / str(row.release) / SNAPSHOT_MANIFEST).read_text())
@@ -191,31 +225,23 @@ def presence_set(
         if not table.is_file():
             members[str(row.release)] = "skipped: no members.parquet"
             continue
-        chosen.accessions.update(_column(table, "accession"))
+        for accession in _column(table, "accession"):
+            chosen.declared.setdefault(accession, row.release)
         members[str(row.release)] = file_sha256(table)
-    sequences = folders.get(release, photos_root / str(release)) / "sequences.parquet"
-    if not sequences.is_file():
-        raise CompanionRefused(f"the photo of {release} has no sequences.parquet")
-    chosen.paired.update(_column(sequences, "accession"))
-    chosen.accessions |= chosen.paired
-    chosen.sources = {
-        "list": declaring.name,
-        "list_sha256": file_sha256(declaring),
-        "members_sha256": members,
-        "paired_swissprot_sha256": file_sha256(sequences),
-    }
-    return chosen
+    return members
 
 
 def _write_presence(
     out: Path, chosen: PresenceSet, seen: set[str], head: dict[str, Any]
 ) -> dict[str, Any]:
-    ordered = sorted(chosen.accessions)
+    ordered = sorted(chosen.declared)
+    by_release: Counter[int] = Counter(chosen.declared.values())
     table = pa.table(
         {
             "accession": pa.array(ordered, pa.string()),
             "any_row": pa.array([a in seen for a in ordered], pa.bool_()),
             "paired_swissprot": pa.array([a in chosen.paired for a in ordered], pa.bool_()),
+            "declared_by": pa.array([chosen.declared[a] for a in ordered], pa.int32()),
         }
     )
     out.mkdir(parents=True, exist_ok=True)
@@ -229,6 +255,7 @@ def _write_presence(
         "accessions": len(ordered),
         "any_row": len(seen),
         "paired_swissprot": len(chosen.paired),
+        "declared_by": {str(release): by_release[release] for release in sorted(by_release)},
         "files": {path.name: file_sha256(path)},
     }
     _write_json(out / presence_record(chosen.name), record)
@@ -305,7 +332,7 @@ class _Pass:
             self.mapping_items[code] += len(items)
             keys = [(code, cols[5], item, cols[4], negated) for item in items or ("",)]
             self.mappings.add((db, accession), keys)
-        if self.chosen is not None and db == "UniProtKB" and accession in self.chosen.accessions:
+        if self.chosen is not None and db == "UniProtKB" and accession in self.chosen.declared:
             self.seen.add(accession)
 
     def _member(self, cols: list[str]) -> None:
@@ -441,7 +468,7 @@ def presence_pass(
     for line in lines:
         if line.startswith(prefix):
             accession = line[start : line.find("\t", start)]
-            if accession in chosen.accessions:
+            if accession in chosen.declared:
                 seen.add(accession)
     return _write_presence(out, chosen, seen, read.record())
 
@@ -577,7 +604,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("WAITING for the earlier snapshots " + " ".join(map(str, chosen)))
             return WAIT_EXIT
         if args.command == "ready":
-            print(f"READY {chosen.name}: {len(chosen.accessions)} accessions")
+            print(f"READY {chosen.name}: {len(chosen.declared)} accessions")
             return 0
         out = args.photos_root / str(args.release) / COMPANION_DIR
         out.mkdir(parents=True, exist_ok=True)
