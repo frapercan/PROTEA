@@ -483,3 +483,30 @@ def test_a_release_that_raises_is_reported_and_refuses_the_pass(
     report = json.loads(capsys.readouterr().out)
     assert report["refused"] == 1
     assert "refused" in report["files"]["142"]
+
+
+def test_the_migration_finds_the_companion_of_a_photo_that_was_loaded(tmp_path: Path) -> None:
+    """A loaded photo lives outside the photos root and its companion does not. The series of
+    instance 211 has five such photos, and a pass that looked for their any-row files beside
+    the photo found none, so it skipped the five releases the store most needs."""
+    from protea.core.cut_photo.declaring_release import main
+
+    root, lattice, sha = _photos(tmp_path)
+    moved = tmp_path / "loaded" / "142"
+    moved.mkdir(parents=True)
+    for name in ("members.parquet", "sequences.parquet", "rows.parquet"):
+        if (root / "142" / name).is_file():
+            (root / "142" / name).rename(moved / name)
+    folders = tmp_path / "photo_folders.tsv"
+    folders.write_text(f"142\t{moved}\n", encoding="utf-8")
+
+    chosen = presence_set(lattice, 211, 142, root, {142: moved})
+    assert isinstance(chosen, PresenceSet)
+    out = root / "142" / "companion"
+    presence_pass(iter(gaf_lines()), out=out, chosen=chosen, read=GafRead(142, sha, "r"))
+    path = out / "gaf_presence.lattice.parquet"
+    rebuilt = pq.read_table(path)
+    pq.write_table(rebuilt.drop_columns(["declared_by"]), path)
+
+    assert main([str(lattice), "211", str(root), "--folders", str(folders)]) == 0
+    assert pq.read_table(path).to_pydict() == rebuilt.to_pydict()
