@@ -161,7 +161,9 @@ def _migrate_one(
         return {"would_write": len(held), "sha256_now": before}
     # Written beside the file and moved over it: 71 of the 86 GAFs these files were read
     # from are gone, so a write that fails halfway must not be what is left behind.
-    beside = path.with_suffix(path.suffix + ".migrating")
+    # Hidden and named like the companion's own partials, so a write that dies before the
+    # move leaves nothing that a glob of the folder's parquet files would pick up.
+    beside = path.with_name(f".{path.name}.migrating")
     write_table(
         beside,
         table.append_column("declared_by", pa.array([declared[a] for a in held], pa.int32())),
