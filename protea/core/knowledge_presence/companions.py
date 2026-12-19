@@ -283,8 +283,9 @@ def _gaf_presence(path: Path, snapshot: Snapshot, bounds: list[str], out: spill.
     if "declared_by" not in file.schema_arrow.names:
         raise StoreRefused(
             f"the any-row file of {snapshot.release} names no release beside its accessions: "
-            "it was written before the set recorded what declared it, and is rewritten from "
-            "its GAF"
+            "it was written before the set recorded what declared it. The column needs no "
+            "GAF, so run protea.core.cut_photo.declaring_release over the list, which takes "
+            "it from the photos' own members"
         )
     for batch in file.iter_batches(BATCH_ROWS):
         accession = as_array(batch.column("accession"))

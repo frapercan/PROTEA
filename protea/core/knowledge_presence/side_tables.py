@@ -47,7 +47,9 @@ The set's own check reads the release each accession was declared by, which the 
 writes beside it: the release AFTER the snapshot refuses the store, and so does a release the
 store holds whose members do not name the accession by then. A declaring list may be longer
 than the list the store is built from, so a release the store does not hold is ordinary and is
-counted per snapshot rather than refused.
+counted per snapshot rather than refused. An any-row file written before that column existed
+is refused by name, and ``protea.core.cut_photo.declaring_release`` writes the column into it
+from the photos' own members, without its GAF.
 
 Standard library and ``pyarrow`` only.
 """
