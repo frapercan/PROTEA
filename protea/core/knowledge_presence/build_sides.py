@@ -280,7 +280,7 @@ class SideWriter:
         work: Path,
         partitions: int,
         hashed: HashedCounts,
-        releases: Sequence[int] = (),
+        releases: Sequence[int],
     ) -> None:
         self.folder = folder
         self.releases = tuple(releases)

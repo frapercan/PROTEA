@@ -87,7 +87,11 @@ from protea.core.cut_photo.companion_tables import (
 )
 from protea.core.cut_photo.formats import reference_class
 from protea.core.cut_photo.measure import _ParquetBuffer, _stdin_lines
-from protea.core.cut_photo.release_series import SNAPSHOT_MANIFEST, read_release_list
+from protea.core.cut_photo.release_series import (
+    SNAPSHOT_MANIFEST,
+    SnapshotRow,
+    read_release_list,
+)
 
 #: The companion's table files, in the order its manifest lists them.
 TABLES: tuple[str, ...] = (
@@ -207,7 +211,7 @@ def presence_set(
 
 def _declared_members(
     chosen: PresenceSet,
-    rows: Sequence[Any],
+    rows: Sequence[SnapshotRow],
     photos_root: Path,
     folders: dict[int, Path],
 ) -> dict[str, str]:
