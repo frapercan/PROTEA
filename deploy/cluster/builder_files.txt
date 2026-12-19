@@ -63,6 +63,7 @@ protea/core/cut_photo/build.py
 protea/core/cut_photo/channels.py
 protea/core/cut_photo/companion.py
 protea/core/cut_photo/companion_records.py
+protea/core/cut_photo/declaring_release.py
 protea/core/cut_photo/companion_tables.py
 protea/core/cut_photo/formats.py
 protea/core/cut_photo/go_file_dates.py
@@ -259,6 +260,7 @@ deploy/cluster/uniref50_stream.sh
 deploy/cluster/manifest_status.sh
 deploy/cluster/fetch_source.sh
 deploy/cluster/fetch_release_series.sh
+deploy/cluster/record_the_declaring_release.sh
 deploy/cluster/fetch_gpad_and_gpi.sh
 deploy/cluster/release_lists/instance_211/lookback_lattice.tsv
 deploy/cluster/release_lists/instance_211/release_series.tsv

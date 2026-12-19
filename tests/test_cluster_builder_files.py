@@ -68,9 +68,11 @@ ENTRY_POINTS = {
     "protea.core.cut_photo.history_sources": frozenset(),
     "protea.core.cut_photo.companion_records": frozenset(),
     "protea.core.cut_photo.go_file_dates": frozenset(),
-    # The photo companion and the GPAD and GPI census run on a compute node with pyarrow.
+    # The photo companion and the GPAD and GPI census run on a compute node with pyarrow, and
+    # so does the pass that writes the declaring release into any-row files made before it.
     "protea.core.cut_photo.companion": frozenset({"pyarrow"}),
     "protea.core.cut_photo.gpad_census": frozenset({"pyarrow"}),
+    "protea.core.cut_photo.declaring_release": frozenset({"pyarrow"}),
     # The knowledge presence store and its instance views are built on a CPU node.
     "protea.core.knowledge_presence.build": frozenset({"pyarrow"}),
     # So are the ontology history store and its instance views.
@@ -100,6 +102,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/cut_photo_build.sh",
         "deploy/cluster/cut_photo_truth.sh",
         "deploy/cluster/cut_photo_truth_series.sh",
+        "deploy/cluster/record_the_declaring_release.sh",
         "deploy/cluster/homology_build.sh",
         "deploy/cluster/homology_self_scores.sh",
         "deploy/cluster/homology_diagnostics.sh",

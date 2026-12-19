@@ -358,7 +358,7 @@ def test_a_store_refuses_an_any_row_file_written_before_the_release_was_recorded
     tmp_path: Path,
 ) -> None:
     """A set file of the older shape names no release beside its accessions."""
-    from protea.core.file_stage import file_sha256
+    from protea.core.cut_photo.companion_records import file_sha256
     from protea.core.knowledge_presence.snapshots import StoreRefused
     from tests.helpers.presence_photos import build_from
 
@@ -376,3 +376,52 @@ def test_a_store_refuses_an_any_row_file_written_before_the_release_was_recorded
     record_path.write_text(json.dumps(record), encoding="utf-8")
     with pytest.raises(StoreRefused, match="names no release beside its accessions"):
         build_from(tmp_path, listed)
+
+
+def test_the_declaring_release_is_written_into_a_file_made_before_it(tmp_path: Path) -> None:
+    """The migration writes exactly the file the companion would have written, and the
+    record keeps the sha256 of the file it came from."""
+    from protea.core.cut_photo.companion_records import file_sha256
+    from protea.core.cut_photo.declaring_release import main
+
+    root, lattice, sha = _photos(tmp_path)
+    chosen = presence_set(lattice, 211, 142, root, {})
+    assert isinstance(chosen, PresenceSet)
+    out = root / "142" / "companion"
+    presence_pass(iter(gaf_lines()), out=out, chosen=chosen, read=GafRead(142, sha, "r"))
+    path = out / "gaf_presence.lattice.parquet"
+    record_path = out / "gaf_presence.lattice.json"
+    rebuilt = pq.read_table(path)
+
+    pq.write_table(rebuilt.drop_columns(["declared_by"]), path)
+    older = file_sha256(path)
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["files"][path.name] = older
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    assert main([str(lattice), "211", str(root), "--check-against", "142"]) == 0
+    migrated = pq.read_table(path)
+    assert migrated.column_names == rebuilt.column_names
+    assert migrated.to_pydict() == rebuilt.to_pydict()
+    written = json.loads(record_path.read_text(encoding="utf-8"))
+    assert written["migrated"]["from_sha256"] == older
+    assert written["files"][path.name] == file_sha256(path)
+    assert written["declared_by"] == {"125": 1, "136": 1, "142": 4}
+
+
+def test_the_migration_refuses_a_file_whose_accessions_are_not_the_walks(tmp_path: Path) -> None:
+    """A file of another set is left alone: the pass writes into no file it cannot account
+    for accession by accession."""
+    from protea.core.cut_photo.declaring_release import main
+
+    root, lattice, sha = _photos(tmp_path)
+    chosen = presence_set(lattice, 211, 142, root, {})
+    assert isinstance(chosen, PresenceSet)
+    out = root / "142" / "companion"
+    presence_pass(iter(gaf_lines()), out=out, chosen=chosen, read=GafRead(142, sha, "r"))
+    path = out / "gaf_presence.lattice.parquet"
+    table = pq.read_table(path).drop_columns(["declared_by"])
+    pq.write_table(table.slice(0, table.num_rows - 1), path)
+
+    assert main([str(lattice), "211", str(root)]) == 1
+    assert "declared_by" not in pq.read_schema(path).names
