@@ -46,9 +46,13 @@ mkdir -p "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 # A view writes one spill stream per accession partition through the build it may have to make.
 ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
+# REVISION names the builder the store was built by, which is not always the revision the
+# code directory was shipped as: a pass added after the store, and outside the builder's
+# closure, leaves the builder's files alone. Both are logged, so a reader of this log can
+# tell them apart.
 log "start instance views of $(basename "$STORE"), list $LIST sha256" \
-  "$(sha256sum "$LIST" | cut -d' ' -f1), marks $MARKS, code $REV on $(hostname)," \
-  "open files $(ulimit -n)"
+  "$(sha256sum "$LIST" | cut -d' ' -f1), marks $MARKS, builder $REV, code from $CODE" \
+  "on $(hostname), open files $(ulimit -n)"
 t=$(date +%s)
 set +e
 "$PY" -m protea.core.knowledge_presence.instance_views --store "$STORE" --snapshots "$LIST" \
