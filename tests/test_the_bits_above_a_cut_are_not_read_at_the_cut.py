@@ -25,7 +25,7 @@ import pytest
 from protea.core.knowledge_presence import build, prefix_invariance
 from protea.core.knowledge_presence.manifest import builder_files, file_sha256
 from protea.core.knowledge_presence.store import open_store
-from protea.core.knowledge_presence.view import view_file
+from protea.core.knowledge_presence.view import mask_words, view_file
 from tests.helpers.presence_photos import scenario_specs, write_snapshot_list
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -156,6 +156,38 @@ def test_the_mutation_leaves_the_bits_up_to_the_cut_alone() -> None:
         )
     whole = prefix_invariance.mutate_words(table, 127, "ones")
     assert whole.column("presence_high").to_pylist() == table.column("presence_high").to_pylist()
+
+
+def test_the_mutation_above_the_word_boundary_keeps_the_low_word_whole() -> None:
+    """Mark 194 of the series store sits at ordinal 73, and no scenario mark reaches that far.
+
+    Two regimes exist and both must be read. Below ordinal 64 the whole high word and the top of
+    the low word are above the cut, so the mutation crosses the word boundary; at or above it the
+    low word is kept whole and only part of the high word is above the cut. The scenario's marks
+    all sit in the first regime, so the second is read here, on a row whose high word carries
+    bits on both sides of the cut: without one above, every pattern would agree with ``ones``,
+    since the complement of nothing is everything.
+    """
+    low_mask, high_mask = mask_words(73)
+    assert low_mask == (1 << 64) - 1, "the low word is kept whole at ordinal 73"
+    assert high_mask == 0x3FF, "ten bits of the high word are at or below the cut, 64 to 73"
+    table = pa.table(
+        {
+            "presence_low": pa.array([0xDEADBEEFCAFEBABE], pa.uint64()),
+            "presence_high": pa.array([0b11 | (1 << 40)], pa.uint64()),
+        }
+    )
+    low = table.column("presence_low").to_pylist()
+    high = table.column("presence_high").to_pylist()[0]
+    words = {}
+    for pattern in prefix_invariance.PATTERNS:
+        mutated = prefix_invariance.mutate_words(table, 73, pattern)
+        assert mutated.column("presence_low").to_pylist() == low, pattern
+        raised = mutated.column("presence_high").to_pylist()[0]
+        assert raised & high_mask == high & high_mask, pattern
+        assert raised != high, pattern
+        words[pattern] = raised
+    assert len(set(words.values())) == len(prefix_invariance.PATTERNS), words
 
 
 def test_a_cut_below_the_mark_is_read_and_so_differs(built: tuple[Path, Path]) -> None:
