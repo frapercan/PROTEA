@@ -43,7 +43,7 @@ from typing import Any
 
 from protea.core.knowledge_presence.build import build_store, request_from_list
 from protea.core.knowledge_presence.keys import KeyRefused
-from protea.core.knowledge_presence.manifest import builder_files
+from protea.core.knowledge_presence.manifest import StoreUnverified, builder_files
 from protea.core.knowledge_presence.ontology_files import OboRefused
 from protea.core.knowledge_presence.snapshots import StoreRefused
 from protea.core.knowledge_presence.store import Store, open_store
@@ -162,22 +162,29 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def refused(reason: str) -> int:
+    """A refusal is an answer: the reason on stdout, as the build job writes it, and exit 2."""
+    print(json.dumps({"status": "refused", "reason": reason}))
+    return 2
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    store = open_store(Path(args.store))
     marks = [int(mark) for mark in args.view_marks.split(",")]
+    try:
+        store = open_store(Path(args.store))
+    except StoreUnverified as cannot:
+        return refused(str(cannot))
     said = builder_disagreements(store, args.revision, Path(args.code_dir))
     lacked = marks_the_store_lacks(store, marks)
     if lacked:
         said.append(f"the store has no snapshot at {lacked}, so it has no view there")
     if said:
-        print(json.dumps({"status": "refused", "reason": "; ".join(said)}))
-        return 2
+        return refused("; ".join(said))
     try:
         record = compare_marks(store, args, marks)
-    except (StoreRefused, KeyRefused, OboRefused) as refused:
-        print(json.dumps({"status": "refused", "reason": str(refused)}))
-        return 2
+    except (StoreRefused, KeyRefused, OboRefused, StoreUnverified) as cannot:
+        return refused(str(cannot))
     print(
         json.dumps(
             {
