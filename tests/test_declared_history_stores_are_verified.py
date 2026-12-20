@@ -6,8 +6,9 @@ write them, verify at this revision; a store built by other code (invariant 28),
 table that is not this revision's, a refused store, a mark after the platform's, another
 build id, snapshots out of order, a GO or UniProt release that pairs no snapshot, a GO
 release after the one that pairs the mark, a UniProt release published after its snapshot's
-GOA date and one at the ceiling are refused. An observation store is refused while this
-revision holds no observation builder, and accepted by a revision that holds it. A delivery
+GOA date and one at the ceiling are refused. An observation store is refused by a revision
+whose observation builder is not the one that built it (this revision holds its own), and
+accepted by the revision that built it. A delivery
 that would cross the disk floor is refused before any file is put (decision B8 (b)).
 """
 
@@ -219,12 +220,14 @@ def _observation_builder(root: Path) -> Path:
     return deployed
 
 
-def test_an_observation_store_waits_for_a_revision_that_holds_its_builder(tmp_path: Path) -> None:
+def test_an_observation_store_is_read_by_the_revision_that_built_it(tmp_path: Path) -> None:
     deployed = _observation_builder(tmp_path)
     recorded = builder_files(deployed, entry_point=OBSERVATION.entry_point, job=OBSERVATION.job)
     folder = _observation_store(tmp_path / "stores", recorded)
-    with pytest.raises(Refused, match="no builder of observation stores"):
+    with pytest.raises(Refused, match="built by other code than this revision's"):
         declared.verify_store(OBSERVATION, folder, folder.name)
+    with pytest.raises(Refused, match="no builder of observation stores"):
+        declared.verify_store(OBSERVATION, folder, folder.name, tmp_path / "no-builder")
     verified = declared.verify_store(OBSERVATION, folder, folder.name, deployed)
     assert verified.manifest["knowledge_presence"] == "a" * 64
 

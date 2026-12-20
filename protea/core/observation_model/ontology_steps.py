@@ -7,13 +7,25 @@ inside ``(go(s), go(s')]`` and nothing after ``go(s')`` (invariant 46):
 - **annotation-rule events** (rule 7 of 6.2, the critique's issue 3): a term entering
   ``gocheck_do_not_annotate`` or ``gocheck_do_not_manually_annotate`` (the latter only for
   the non-electronic groups), a taxon constraint added, the term obsoleted or merged, each
-  by the id the event names; and the successors of a merge or a ``replaced_by``, the gain
-  half of a migration;
+  by the id the event names. The subsets, obsoletions and merges are read from the full
+  go.obo (the ``go`` layer), which the annotation pipelines read; a taxon constraint from
+  either layer, since go-plus carried the constraints before go.obo did (I06), and a
+  constraint that moves from one layer to the other at a step is no new constraint. The
+  store's own events already mask the plus layer's reader-specific kinds at the reader
+  switch (taxon constraints are among the kinds both readers give alike);
+- **the gain half of a migration**: a merge or a ``replaced_by`` whose successor the
+  protein gains at the step while it loses a key on the term merged away or replaced, so
+  the gain and the loss are one migration pair (:meth:`StepOntology.gain_events`). On the
+  cut axis a migration's old and new ids name one term and make no gain, so the cut-axis
+  pass never asks for it;
 - **archive gaps**: a paired folder of the step without ``external2go`` (3.1), so the
   published lag is unknown there;
-- **the published mapping** of an applied fact ``(item, GO id)``: the first GO release at
-  or before ``go(s')`` whose ``external2go`` holds it, or none (``unpublished_at_step``, a
-  censored lag; no later folder is read, the critique's issue 5).
+- **the published evidence** of an applied fact ``(item, GO id)`` that changed (3.3 rule 1):
+  for a gain, the first GO release of the latest run of releases publishing it at or before
+  ``go(s')`` (:meth:`OntologySteps.published_at`); for a loss, symmetric, the first release
+  at or before ``go(s')`` from which it is no longer published
+  (:meth:`OntologySteps.withdrawn_at`); none when no such release exists
+  (``unpublished_at_step``, a censored lag; no later folder is read, the critique's issue 5).
 
 The events are read once, filtered to the kinds these rules name. Standard library and
 ``pyarrow`` only.
@@ -28,6 +40,7 @@ from typing import Any, Final
 
 import pyarrow.parquet as pq
 
+from protea.core.ontology_history.facts import Kind, Layer
 from protea.core.ontology_history.read import Store, open_store, ordinal_of
 
 #: The subsets whose new members GO's pipelines stop annotating (rule 7).
@@ -41,8 +54,10 @@ RULE_EVENTS: Final[dict[str, str]] = {
     "merged": "merged",
     "replaced_by_added": "replaced_by",
 }
-#: The layer of the full go.obo (``facts.Layer.GO``): the annotation pipelines read it.
-_GO_LAYER: Final[int] = 0
+#: A taxon constraint taken away, read only to see a constraint move between the layers.
+_TAXON_REMOVED: Final[str] = "taxon_constraint_removed"
+#: The layer of the full go.obo: the annotation pipelines read it.
+_GO_LAYER: Final[int] = int(Layer.GO)
 
 
 @dataclass(frozen=True)
@@ -85,27 +100,51 @@ class StepOntology:
                 found.add(event.event_id)
         return tuple(sorted(found)), lineage
 
-    def gain_events(self, terms: set[str]) -> tuple[int, ...]:
-        """The merges and replacements whose successor is one of ``terms``."""
-        return tuple(sorted({e.event_id for t in terms for e in self.successors.get(t, ())}))
+    def gain_events(self, terms: set[str], lost: set[str]) -> tuple[int, ...]:
+        """The merges and replacements whose successor is one of ``terms`` and whose term
+        merged away or replaced is one of ``lost``, the ids of the keys the protein lost at
+        the step: the gain half of a migration pair, never a new key on a merge target."""
+        return tuple(
+            sorted(
+                {e.event_id for t in terms for e in self.successors.get(t, ()) if e.subject in lost}
+            )
+        )
 
 
 def _rule_events(store: Store) -> list[RuleEvent]:
+    """The events rule 7 names: subsets, obsoletions, merges and replacements of the ``go``
+    layer, and taxon constraints added in either layer but not moved between them."""
     table = pq.read_table(
         store.folder / "ontology_events.parquet",
         columns=["to_ordinal", "event_id", "event", "subject", "object", "layer"],
-        filters=[("event", "in", sorted(RULE_EVENTS)), ("layer", "=", _GO_LAYER)],
+        filters=[("event", "in", sorted({*RULE_EVENTS, _TAXON_REMOVED}))],
     )
-    return [
-        RuleEvent(
-            int(row["event_id"]),
-            RULE_EVENTS[row["event"]],
-            str(row["subject"]),
-            str(row["object"]),
-            int(row["to_ordinal"]),
+    rows = table.to_pylist()
+    taken = {
+        (row["to_ordinal"], row["subject"], row["object"], row["layer"])
+        for row in rows
+        if row["event"] == _TAXON_REMOVED
+    }
+    found = []
+    for row in rows:
+        if row["event"] == _TAXON_REMOVED:
+            continue
+        if row["event"] == "taxon_constraint_added":
+            other = int(Layer.PLUS) if row["layer"] == _GO_LAYER else _GO_LAYER
+            if (row["to_ordinal"], row["subject"], row["object"], other) in taken:
+                continue
+        elif row["layer"] != _GO_LAYER:
+            continue
+        found.append(
+            RuleEvent(
+                int(row["event_id"]),
+                RULE_EVENTS[row["event"]],
+                str(row["subject"]),
+                str(row["object"]),
+                int(row["to_ordinal"]),
+            )
         )
-        for row in table.to_pylist()
-    ]
+    return found
 
 
 def _published(store: Store) -> dict[tuple[str, str], int]:
@@ -162,12 +201,30 @@ class OntologySteps:
         found.archive_gap = any(o in self.without_mappings for o in range(g0, g1 + 1))
         return found
 
-    def first_published(self, item: str, go_id: str, upto: int) -> int | None:
-        """The first GO release at or before ``upto`` publishing ``item -> go_id``."""
-        presence = self.published.get((item, go_id), 0) & ((1 << (upto + 1)) - 1)
-        if not presence:
+    def _held(self, item: str, go_id: str, upto: int) -> int:
+        return self.published.get((item, go_id), 0) & ((1 << (upto + 1)) - 1)
+
+    def published_at(self, item: str, go_id: str, upto: int) -> int | None:
+        """The first GO release of the latest run of releases publishing ``item -> go_id``
+        at or before ``upto`` (a fact published, withdrawn and published again is measured
+        from its latest publication), or None when none at or before ``upto`` does."""
+        held = self._held(item, go_id, upto)
+        if not held:
             return None
-        return (presence & -presence).bit_length() - 1
+        start = held.bit_length() - 1
+        while start > 0 and held >> (start - 1) & 1:
+            start -= 1
+        return start
+
+    def withdrawn_at(self, item: str, go_id: str, upto: int) -> int | None:
+        """The first GO release at or before ``upto`` from which ``item -> go_id`` is no
+        longer published: the release after the last one at or before ``upto`` that
+        published it. None while ``upto`` still publishes it, or when none ever did."""
+        held = self._held(item, go_id, upto)
+        if not held:
+            return None
+        last = held.bit_length() - 1
+        return None if last == upto else last + 1
 
     def mapping_changes(self) -> list[dict[str, int]]:
         """Per GO step (index ``g`` is ``g -> g + 1``), the published mapping facts added and
@@ -187,12 +244,12 @@ class OntologySteps:
                     counts[name] = counts.get(name, 0) + 1
         return found
 
-    def first_with_fact(self, kind: int) -> int | None:
+    def first_with_fact(self, kind: int | Kind) -> int | None:
         """The first GO release whose ``go`` layer holds a fact of ``kind``."""
         table = pq.read_table(
             self.store.folder / "ontology_facts.parquet",
             columns=["presence_low", "presence_high"],
-            filters=[("kind", "=", kind), ("layer", "=", _GO_LAYER)],
+            filters=[("kind", "=", int(kind)), ("layer", "=", _GO_LAYER)],
         )
         words = 0
         for row in table.to_pylist():

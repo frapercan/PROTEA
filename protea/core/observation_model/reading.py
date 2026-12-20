@@ -6,7 +6,9 @@ from those, the census and the ontology history store writes the instance's rows
 content file (:mod:`.files`) and its part of the manifest: the review list of
 ``unattributed`` and ``unresolved`` pairs (invariant 45), the rule-order effect, the seam
 report (invariant 47), the named blocks, the published lag per source and the inputs not
-read. The cluster build (:mod:`.build`) observes every instance of a store; the platform's
+read. With an ontology history store, the own-axis graph-only gains are counted too
+(:mod:`.graph_only`), in the cluster build as on the platform. The cluster build
+(:mod:`.build`) observes every instance of a store; the platform's
 ``attribute_knowledge_transitions`` observes one.
 
 Standard library and ``pyarrow`` only.
@@ -14,11 +16,12 @@ Standard library and ``pyarrow`` only.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Final
 
+from protea.core.knowledge_presence.sized_work import Report
 from protea.core.observation_model.attribute import Request, attribute_instance
+from protea.core.observation_model.graph_only import own_axis
 from protea.core.observation_model.instruments import (
     StateSources,
     census_history,
@@ -29,7 +32,6 @@ from protea.core.observation_model.instruments import (
 from protea.core.observation_model.rules import FLAGS, PRIMARY_CLASSES, RULES
 from protea.core.observation_model.seams import SeamSources, seam_checks, seam_report
 from protea.core.observation_model.tally import (
-    AttributionTally,
     cause_rows,
     counts_rows,
     instance_blocks,
@@ -38,20 +40,26 @@ from protea.core.observation_model.tally import (
     review_list,
 )
 
-#: The inputs the rules would read that no store holds yet, each with what stands in for it.
+#: The inputs the rules would read that this landing does not, each with what stands in for
+#: it: departures from the addendum named in its 6.5 and 8.2, awaiting the author's word.
 NOT_READ: Final[dict[str, str]] = {
     "ontology_lag": (
-        "the GAF header's declared GO release is not held by the presence store; the flag is "
-        "never set and the seam declared_go_release_lag is not dated"
+        "the GAF header's declared GO release is recorded by each companion (gaf_header in "
+        "companion.json) but not carried into the presence store's snapshot record; the "
+        "flag ontology_lag is never set and the seam declared_go_release_lag is not dated"
     ),
     "lineage": (
-        "no taxonomy is read: a taxon constraint added on a term matches rule 7 with the flag "
+        "no lineage is read: the protein facts store holds each Swiss-Prot entry's lineage "
+        "as names (OC), while GO's taxon constraints name NCBI taxa, and no landed store maps "
+        "one to the other; a taxon constraint added on a term matches rule 7 with the flag "
         "lineage_unknown"
     ),
     "member_cross_references": (
         "phylogenetic member ids other than UniProtKB accessions the store holds are not "
-        "resolved (the paired Swiss-Prot cross-references come with the protein facts "
-        "store); such keys carry members_unresolved"
+        "resolved: no landed store parses the paired Swiss-Prot releases' model-organism "
+        "cross-references (DR MGI, RGD, SGD, TAIR, FlyBase and the like), and the GPI files "
+        "wait for the GPAD pilot (B13); such keys carry members_unresolved, so "
+        "world:propagated is undercounted where most members are model-organism ids"
     ),
     "annotation_rule_history": "GO's annotation quality-control rule history (I42) is not read",
 }
@@ -76,18 +84,19 @@ def vocabulary() -> dict[str, Any]:
     return {"primary_classes": list(PRIMARY_CLASSES), "flags": list(FLAGS), "rules": rules_record()}
 
 
-def observe(
-    request: Request, own_axis: Callable[[Any, AttributionTally], None] | None = None
-) -> Observation:
+def observe(request: Request, *, own: bool = True, report: Report | None = None) -> Observation:
     """One instance: the attribution pass, then everything read from it.
 
-    ``own_axis``, when given, adds the own-axis graph-only gains of the instance to the
-    tally before anything is read from it (on the cluster, :mod:`.graph_only`).
+    With an ontology history store and ``own``, the own-axis graph-only gains of the
+    instance are added to the tally before anything is read from it (:mod:`.graph_only`),
+    in the request's processes. ``report`` is told how each pass's processes were sized,
+    then each piece.
     """
-    instance, tally = attribute_instance(request)
-    if own_axis is not None:
-        own_axis(instance, tally)
+    instance, tally = attribute_instance(request, report)
     store, ontology = request.store, request.ontology
+    own_read = own and ontology is not None
+    if own_read and ontology is not None:
+        own_axis(store, ontology, instance, tally, request.processes, request.slice_size, report)
     named = instance_blocks(tally)
     census = census_history(store, instance.last)
     counts = counts_rows(tally, instance.cut, named)
@@ -107,7 +116,8 @@ def observe(
         "mapping_lag": lag_record(tally),
         "census_read": census.held,
         "ontology_history_read": ontology is not None,
-        "own_axis_read": own_axis is not None,
+        "own_axis_read": own_read,
+        "own_axis_views_not_served": sorted(tally.views_not_served),
     }
     tables = {
         "instrument_events.parquet": instrument_rows(instance, census, named, ontology),

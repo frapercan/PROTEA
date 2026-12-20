@@ -8,19 +8,26 @@
 # cut's snapshot, checked against the sha256 its manifest records), every instance is
 # observed: each event of each atomic step attributed to the world or to the instrument by the
 # deterministic rule table, with its flags and the bitmask of every matching rule, the
-# instrument history measured per instance, each step's instrument state and every declared
-# seam's check. The store goes to OUT/<mark>/<manifest sha256>/. The own-axis graph-only
-# gains are counted by the platform reading, attribute_knowledge_transitions, whose window
-# frame needs the platform's database layer.
+# instrument history measured per instance, each step's instrument state, every declared
+# seam's check and the own-axis graph-only gains counted by the ontology event that caused
+# them (the window frame's rules run here, apart from the platform's database layer). Each
+# instance's rows are written as soon as it is observed. The store goes to
+# OUT/<mark>/<manifest sha256>/.
 #
 # The log names the outcome in one word: complete after an exit 0 whose store's manifest
 # hashes to its folder's name, refused after an exit 2 (an input did not hold: a cut that is
 # not a snapshot of the store, an axis file that is not the one it read, an ontology history
 # store of another mark), failed otherwise. OBSERVATION_MODEL_BUILT closes a complete job.
 #
-# Time: not yet measured on a store of the series; the desktop run on the scenario stores
-# reads its three steps in seconds. A pilot on one instance sets the request (sbatch -t
-# overrides the default below).
+# Time and memory: not yet measured on a real store. The addendum's 8.3 measures them on the
+# lattice store first and sizes the series request from that run: the build writes to
+# standard error how each pass's processes were sized (the probe's peak over the heaviest
+# slices) and the summary records each instance's sizings and the build's own peak, beside
+# the job's peak below. The defaults are a first request for the lattice store only (sbatch
+# -t and --mem override them).
+#
+# PROCESSES is "sized" (as many as the probe's peak, the memory and the cores allow) or a
+# fixed count.
 #
 # Positional arguments (a cluster that cancels jobs submitted with --export takes them
 # this way):
@@ -35,7 +42,8 @@ PY=${1:?python}; CODE=${2:?code dir}; STORE=${3:?presence store}; ONTOLOGY=${4:?
 OUT=${5:?out}; REV=${6:?revision}; AXES=${7:?cut axes}; PROCESSES=${8:?processes}
 export PYTHONPATH=$CODE
 log() { echo "$(date -Is) $*"; }
-[[ "$PROCESSES" =~ ^[1-6]$ ]] || { log "REFUSED: PROCESSES is a count from 1 to 6"; exit 2; }
+[[ "$PROCESSES" =~ ^(sized|[1-9][0-9]?)$ ]] \
+  || { log "REFUSED: PROCESSES is sized or a count from 1 to 99"; exit 2; }
 [[ "$AXES" =~ ^[0-9]+=[^,=]+(,[0-9]+=[^,=]+)*$ ]] \
   || { log "REFUSED: AXES is CUT=OBO pairs joined by commas"; exit 2; }
 for folder in "$STORE" "$ONTOLOGY"; do

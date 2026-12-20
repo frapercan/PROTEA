@@ -19,7 +19,8 @@ cut:
 - ``seam_checks.parquet``: every declared seam checked (invariant 47);
 - ``graph_only_cause_counts.parquet``: each own-axis step's graph-only gains counted by
   the ontology event that caused them, ``unexplained`` when none (invariant 33), read when
-  the ontology history store is given (the cut axis holds no graph-only gain);
+  the ontology history store is given (the cut axis holds no graph-only gain), as the
+  cluster's job reads them;
 - the record: the review list of ``unattributed`` and ``unresolved`` pairs (invariant 45),
   the rule-order effect, the seam report, the named blocks, the published lag per source
   and the inputs not read,
@@ -27,7 +28,10 @@ cut:
 under ``knowledge-presence-readings/<store>/observation/<record sha256>/``. The scored
 truth is not touched (invariant 48). A job on ``protea.training``. The cluster's
 observation attribution job (``deploy/cluster/observation_model.sh``) writes the same files
-for every instance of a store, the own axis aside.
+for every instance of a store; the heavy readings (a store of the series) run there. The
+slices and the own-axis steps run in processes sized from a probe of the heaviest, as
+``measure_knowledge_transitions`` sizes its own, unless
+``PROTEA_KNOWLEDGE_TRANSITION_PROCESSES`` fixes them.
 
 **The ontology history store.** Rule 7 (annotation-rule changes of the ontology), the
 archive gaps and the published lag read the ontology history store of the store's mark,
@@ -64,7 +68,6 @@ wrote (:func:`protea.core.operations._presence_readings.written_reading`).
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
 from urllib.parse import urlparse
@@ -73,17 +76,13 @@ from pydantic import PositiveInt, field_validator
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, OperationResult, ProteaPayload
-from protea.core.knowledge_presence.counts import ever_at_risk, processes_from_env
-from protea.core.knowledge_presence.store import Store
+from protea.core.knowledge_presence.counts import processes_from_env
 from protea.core.method_write import artifact_store
-from protea.core.observation_model.attribute import SLICE_SIZE, Request
+from protea.core.observation_model.attribute import Request
 from protea.core.observation_model.declared import declared_record
 from protea.core.observation_model.files import CONTENT_FILES, table_of
-from protea.core.observation_model.graph_only import OwnAxis
-from protea.core.observation_model.instruments import Instance
 from protea.core.observation_model.ontology_steps import OntologySteps
 from protea.core.observation_model.reading import NOT_READ, observe, vocabulary
-from protea.core.observation_model.tally import AttributionTally
 from protea.core.ontology_history.manifest import MANIFEST as ONTOLOGY_MANIFEST
 from protea.core.ontology_history.manifest import STORE as ONTOLOGY_PREFIX
 from protea.core.ontology_history.manifest import STORE_FILES as ONTOLOGY_FILES
@@ -145,20 +144,6 @@ def ontology_history_folder(uri: str, mark: int) -> Path:
     )
 
 
-def own_axis_reader(
-    store: Store, ontology: OntologySteps, slice_size: int = SLICE_SIZE
-) -> tuple[OwnAxis, Callable[[Instance, AttributionTally], None]]:
-    """The own-axis read of an instance: every step's graph-only gains, by slice."""
-    axis = OwnAxis(store, ontology)
-
-    def run(instance: Instance, tally: AttributionTally) -> None:
-        candidates = ever_at_risk(store, instance.last)
-        pieces = [candidates[s : s + slice_size] for s in range(0, len(candidates), slice_size)]
-        axis.instance(instance, pieces, tally)
-
-    return axis, run
-
-
 def _ontology(uri: str | None, mark: int) -> OntologySteps | None:
     if uri is None:
         return None
@@ -199,11 +184,8 @@ class AttributeKnowledgeTransitionsOperation:
             )
         axis = cut_axis(session, row, cut)
         ontology = _ontology(p.ontology_history_uri, store.mark)
-        request = Request(store, axis, cut, ontology, processes=processes_from_env() or 1)
-        own = own_axis_reader(store, ontology) if ontology is not None else None
-        observation = observe(request, own[1] if own is not None else None)
-        if own is not None:
-            observation.record["own_axis_views_not_served"] = sorted(own[0].not_served)
+        request = Request(store, axis, cut, ontology, processes=processes_from_env())
+        observation = observe(request)
         record = {
             "reading": READING,
             "store": store_record(row, store),
@@ -241,5 +223,4 @@ __all__ = [
     "AttributeKnowledgeTransitionsOperation",
     "AttributeKnowledgeTransitionsPayload",
     "ontology_history_folder",
-    "own_axis_reader",
 ]

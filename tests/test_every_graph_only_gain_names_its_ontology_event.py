@@ -20,7 +20,7 @@ from typing import Any
 from protea.core._end_ontology import EndOntology
 from protea.core.knowledge_presence.ontology_files import end_ontology
 from protea.core.observation_model.attribute import Request
-from protea.core.observation_model.graph_only import counted_gain, projected_view
+from protea.core.observation_model.graph_only import TruthViews, counted_gain, projected_view
 from protea.core.observation_model.reading import observe
 from protea.core.observation_model.tally import AttributionTally
 from protea.core.ontology_history.causes import WindowCauses, ancestors, graph_only_causes
@@ -28,7 +28,6 @@ from protea.core.ontology_history.events import EVERY_KIND, step_events, term_st
 from protea.core.ontology_history.obo import obo_facts
 from protea.core.ontology_history.read import facts_at
 from protea.core.ontology_history.truth import view_sha256
-from protea.core.operations.attribute_knowledge_transitions import own_axis_reader
 from tests.helpers import observation_model as observation_scenario
 
 ROOT = "GO:0008150"
@@ -271,9 +270,8 @@ def test_the_own_axis_counts_its_graph_only_gains_by_their_events(tmp_path: Path
     store = observation_scenario.presence_store(tmp_path / "presence")
     ontology = observation_scenario.ontology_store(tmp_path / "ontology")
     axis = observation_scenario.cut_axis(tmp_path / "presence", 194)
-    own, run = own_axis_reader(store, ontology)
-    found = observe(Request(store, axis, 194, ontology), run)
-    assert own.not_served == set()
+    found = observe(Request(store, axis, 194, ontology))
+    assert found.record["own_axis_views_not_served"] == []
     (cause,) = found.tables["graph_only_cause_counts.parquet"]
     assert (cause["earlier"], cause["later"], cause["cause"]) == (183, 194, "edge")
     assert cause["graph_only_gains"] == 1
@@ -281,6 +279,22 @@ def test_the_own_axis_counts_its_graph_only_gains_by_their_events(tmp_path: Path
     assert gain["origin"] == "graph_only" and gain["primary_class"] == "instrument:ontology"
     assert gain["pairs"] == 1 and gain["first_rule"] == 2
     assert found.record["own_axis_read"] is True
-    # Each release's view is served only where it is the view the store checked.
-    for ordinal, expected in own.views.expected.items():
+    # Each release's view is served only where it is the view the store checked, and the
+    # facts read once give every release's view.
+    views = TruthViews(ontology)
+    for ordinal, expected in views.expected.items():
         assert view_sha256(projected_view(facts_at(ontology.store, ordinal))) == expected
+        served = views(ordinal)
+        assert served is not None and view_sha256(served) == expected
+
+
+def test_the_own_axis_steps_in_processes_give_the_one_process_counts(tmp_path: Path) -> None:
+    store = observation_scenario.presence_store(tmp_path / "presence")
+    ontology = observation_scenario.ontology_store(tmp_path / "ontology")
+    axis = observation_scenario.cut_axis(tmp_path / "presence", 194)
+    one = observe(Request(store, axis, 194, ontology))
+    for processes in (2, None):
+        many = observe(Request(store, axis, 194, ontology, processes=processes, slice_size=2))
+        for name in ("graph_only_cause_counts.parquet", "attribution_counts.parquet"):
+            assert many.tables[name] == one.tables[name], name
+        assert many.record["review"] == one.record["review"]

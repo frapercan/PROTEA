@@ -35,6 +35,8 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any, Final
 
+from protea.core.ontology_history.facts import Kind
+
 
 @dataclass(frozen=True)
 class DeclaredInstrumentEvent:
@@ -472,8 +474,8 @@ DATED_BY: Final[tuple[str, ...]] = (
     "named_blocks",
     "gaf_header",
 )
-#: The fact kind of a taxon constraint in the ontology history store (``facts.Kind``).
-TAXON_CONSTRAINT_KIND: Final[int] = 15
+#: The fact kind of a taxon constraint in the ontology history store.
+TAXON_CONSTRAINT_KIND: Final[int] = int(Kind.TAXON_CONSTRAINT)
 
 DECLARED_SEAMS: Final[tuple[DeclaredSeam, ...]] = (
     DeclaredSeam(

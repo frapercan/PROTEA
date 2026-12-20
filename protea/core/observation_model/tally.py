@@ -4,17 +4,22 @@ What the attribution pass adds up (addendum 6.5): each event counted once per po
 of section 5.6 (``at_risk`` and ``swissprot_same_sequence``) in its cell, with its proteins
 (counted once per cell in a slice; slices hold disjoint proteins, so the counts add up)
 and pairs. A cell is the step, the event's strata (group, aspect, event, origin, cause),
-the attribution (primary class, first matching rule, flags mask, matching-rules mask) and
-the event's block (the (assigner, code) of a gain's action key, or of the first key that
-supported a lost term). The campaign blocks are named from the same pass's block counts
+the relation-class change of a ``relation_class_changed`` event (``<classes at s> ->
+<classes at s'>``, empty for every other event), the attribution (primary class, first
+matching rule, flags mask, matching-rules mask) and the event's block (the (assigner, code)
+of a gain's or a relation change's key, or of the first key that supported a lost term).
+The campaign blocks are named from the same pass's block counts
 (:mod:`protea.core.knowledge_presence.counts`), on the instance's own steps, so the two
-block flags are set when the rows are written: ``campaign_block`` when the cell's block is
-named at its step on the gains, ``bulk_retraction`` when it is named on the keys gone.
+block flags are set when the rows are written: ``campaign_block`` on a gain whose block is
+named at its step on the gains, ``bulk_retraction`` on a loss whose block is named there on
+the keys gone (each flag on its own direction only).
 
 Beside them: the graph-only gains of the own-axis steps per ontology event that caused
-them (``unexplained`` counted, invariant 33), and the published lag of every applied fact
-an ``instrument:mapping`` event changed, per with/from source (3.3 rule 1; ``None``, a
-censored lag, when no GO release at or before ``go(s')`` publishes it).
+them (``unexplained`` counted, invariant 33), the own-axis steps whose truth views were not
+served, and the published lag of every applied fact an ``instrument:mapping`` event
+changed, per with/from source and direction (3.3 rule 1: for a gain, from the first release
+of its latest publication; for a loss, symmetric, from the first release that no longer
+publishes it; ``None``, a censored lag, when no GO release at or before ``go(s')`` does).
 
 Standard library and ``pyarrow`` only.
 """
@@ -42,6 +47,7 @@ STRATA: Final[tuple[str, ...]] = (
     "event",
     "origin",
     "cause",
+    "relation_change",
     "primary_class",
     "first_rule",
     "flags",
@@ -88,7 +94,8 @@ class AttributionTally:
     proteins: Counter[tuple[Any, ...]] = field(default_factory=Counter)
     blocks: counts.Tally = field(default_factory=counts.Tally)
     causes: Counter[tuple[Any, ...]] = field(default_factory=Counter)
-    mapping_lag: Counter[tuple[str, int | None]] = field(default_factory=Counter)
+    mapping_lag: Counter[tuple[str, str, int | None]] = field(default_factory=Counter)
+    views_not_served: set[tuple[int, int]] = field(default_factory=set)
 
     def add_events(
         self, frame: str, events: Sequence[tuple[Mapping[str, Any], Attribution, tuple[str, str]]]
@@ -104,6 +111,7 @@ class AttributionTally:
                 event["event"],
                 event["origin"],
                 event["cause"],
+                event.get("relation_change") or "",
                 found.primary,
                 found.first_rule,
                 found.flags,
@@ -124,6 +132,7 @@ class AttributionTally:
         self.blocks.add_tally(other.blocks)
         self.causes.update(other.causes)
         self.mapping_lag.update(other.mapping_lag)
+        self.views_not_served |= other.views_not_served
 
 
 def named_loss_blocks(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -162,11 +171,18 @@ def instance_blocks(tally: AttributionTally) -> dict[str, list[dict[str, Any]]]:
     return {"campaign_block": counts.named_blocks(rows), "bulk_retraction": named_loss_blocks(rows)}
 
 
+#: Each block flag, the event direction it is set on, and its bit.
+_BLOCK_FLAGS: Final[tuple[tuple[str, str, int], ...]] = (
+    ("campaign_block", "gain", _CAMPAIGN),
+    ("bulk_retraction", "loss", _BULK_RETRACTION),
+)
+
+
 def _block_flags(named: Mapping[str, Sequence[Mapping[str, Any]]]) -> dict[tuple[Any, ...], int]:
     found: dict[tuple[Any, ...], int] = defaultdict(int)
-    for kind, bit in (("campaign_block", _CAMPAIGN), ("bulk_retraction", _BULK_RETRACTION)):
+    for kind, event, bit in _BLOCK_FLAGS:
         for b in named.get(kind, ()):
-            found[(b["earlier"], b["later"], b["assigner"], b["code"])] |= bit
+            found[(b["earlier"], b["later"], event, b["assigner"], b["code"])] |= bit
     return found
 
 
@@ -180,7 +196,7 @@ def counts_rows(
         frame, population, *cell = key
         row = {"instance": instance, "frame": frame, "population": population}
         row.update(zip(STRATA, cell, strict=True))
-        row["flags"] |= flags.get((row["earlier"], row["later"], *cell[-2:]), 0)
+        row["flags"] |= flags.get((row["earlier"], row["later"], row["event"], *cell[-2:]), 0)
         merged = tuple(row.values())
         if merged in rows:
             rows[merged]["pairs"] += n
@@ -208,10 +224,15 @@ def cause_rows(tally: AttributionTally, instance: int) -> list[dict[str, Any]]:
 
 
 def lag_record(tally: AttributionTally) -> list[dict[str, Any]]:
-    """The published lag of the changed applied facts, per with/from source."""
+    """The published lag of the changed applied facts, per with/from source and direction
+    (``gain``: from the first release of its latest publication; ``loss``: from the first
+    release that no longer publishes it; ``None`` when no release at or before ``go(s')``
+    does)."""
     return [
-        {"source": source, "lag_go_releases": lag, "applied_facts": n}
-        for (source, lag), n in sorted(tally.mapping_lag.items(), key=lambda i: str(i[0]))
+        {"source": source, "direction": direction, "lag_go_releases": lag, "applied_facts": n}
+        for (source, direction, lag), n in sorted(
+            tally.mapping_lag.items(), key=lambda i: str(i[0])
+        )
     ]
 
 

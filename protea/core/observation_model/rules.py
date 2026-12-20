@@ -9,6 +9,10 @@ phylogenetic rules; decision B10 (a): deterministic, nothing fitted. Every event
   order is measured and reported, never assumed (invariant 45);
 - any number of **flags** (:data:`FLAGS`), which never change the class.
 
+Rules 4 and 5 hold only at a declared scope step or format seam itself (``scope_step``,
+``format_seam``): a coarser step of a store that contains one carries the flag
+``seam_inside_step`` and its events are left to the later rules.
+
 A rule reads only what :class:`EventInputs` holds, and the assembler
 (:mod:`.inputs`) fills it from the stores at or before the step's later snapshot alone
 (invariant 46). The last rule always matches: an event no other rule explains is
@@ -67,6 +71,7 @@ FLAGS: Final[tuple[str, ...]] = (
     "ontology_lag",
     "same_day_pairing",
     "ontology_history_unread",
+    "seam_inside_step",
 )
 #: The events a step holds (the knowledge-state design, 5.4), and a relation-class change
 #: a reader of the side tables may add (invariant 40: never a gain or a loss of the key).
@@ -172,7 +177,9 @@ def _identity(x: EventInputs) -> Match | None:
 
 def _scope(x: EventInputs) -> Match | None:
     # A protein outside Swiss-Prot that stops being a member leaves with all its rows:
-    # its membership changed at the step and nothing else of it did.
+    # its membership changed at the step and nothing else of it did. ``scope_step`` holds
+    # only at a declared scope step itself; a coarser step that contains one is flagged
+    # ``seam_inside_step`` and left to the later rules.
     if x.scope_step and x.event == "loss" and x.left_membership:
         return Match("instrument:scope")
     return None
@@ -257,7 +264,9 @@ _TRUTH_LOSSES: Final[dict[str, str]] = {
 def _truth(x: EventInputs) -> Match | None:
     if x.group != "truth":
         return None
-    if x.event == "gain":
+    # A gain no origin explains (``unexplained``) is a failure the review lists, never
+    # hidden as world knowledge: it falls through to ``unattributed``.
+    if x.event == "gain" and x.origin != "unexplained":
         return Match("world:new_assertion")
     if x.event == "loss" and x.cause in _TRUTH_LOSSES:
         return Match(_TRUTH_LOSSES[x.cause])

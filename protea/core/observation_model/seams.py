@@ -2,16 +2,25 @@
 
 For each declared seam (:data:`.declared.DECLARED_SEAMS`) the steps of the instance it falls
 in are found from its own dating source, and at each of them the step's events by group,
-by block code and by block assigner are compared with the neighbouring atomic steps (the
-one before and the one after, inside the instance), before and after attribution, by the
-description-length rule of the knowledge-state design, 5.12 (no fixed threshold):
+by block code, by block assigner and by relation-class change (the ``relation_change`` of
+the ``relation_class_changed`` events, :mod:`.relation_events`) are compared with the
+neighbouring atomic steps (the one before and the one after, inside the instance), before
+and after attribution, by the description-length rule of the knowledge-state design, 5.12
+(no fixed threshold):
 
 - **before**: whether the cell's share of the step's events saves bits against its share
   over the neighbours (the seam is visible in the raw events);
 - **after**: whether the share of world-classed events in the cell still saves bits
-  against the neighbours' world share. A seam is **absorbed** when no cell at any of its
-  steps does, and **unabsorbed** otherwise: listed for review before any reading (the form
-  of invariant 26).
+  against the neighbours' world share. A seam is **unabsorbed** when a cell at one of its
+  steps does: listed for review before any reading (the form of invariant 26); otherwise
+  its generic cells are absorbed (``generic_cells_absorbed``).
+
+**The per-seam comparisons are not yet checked.** The addendum's 6.3 names, per seam, what
+is compared beyond these cells (key continuity, census rows by member flag and taxon,
+naming drops, the written-relation distribution and the rest, :attr:`.declared.
+DeclaredSeam.compared`). They are not computed here: the report lists each seam's
+comparison under ``specific_comparisons_not_checked``, and no seam is reported absorbed on
+the generic cells alone.
 
 A seam whose steps the instance does not hold (before its first snapshot, after its cut,
 or a census value never seen up to the cut) is ``not_held``; one whose dating source is not
@@ -38,12 +47,19 @@ from protea.core.observation_model.instruments import CensusHistory, Instance
 from protea.core.observation_model.ontology_steps import OntologySteps
 from protea.core.ontology_history.bursts import bits_saved
 
-STATUSES: Final[tuple[str, ...]] = ("absorbed", "unabsorbed", "not_held", "not_dated")
-#: The cells a seam step is compared by: the event's group and its block's code and assigner.
+STATUSES: Final[tuple[str, ...]] = (
+    "generic_cells_absorbed",
+    "unabsorbed",
+    "not_held",
+    "not_dated",
+)
+#: The cells a seam step is compared by: the event's group, its block's code and assigner,
+#: and a relation-class change's classes at both ends.
 CELL_KINDS: Final[dict[str, str]] = {
     "group": "group",
     "code": "block_code",
     "assigner": "block_assigner",
+    "relation_class": "relation_change",
 }
 SEAM_SCHEMA: Final[pa.Schema] = pa.schema(
     [
@@ -207,9 +223,16 @@ def _compare(here: Counter, near: Sequence[Counter], cell: str) -> dict[str, Any
     }
 
 
-def _step_rows(
-    src: SeamSources, ordinal: int, rows: Sequence[Mapping[str, Any]]
-) -> list[dict[str, Any]]:
+#: Per cell column, per step, the events and world events per cell (:func:`_cells`).
+Cells = dict[str, dict[tuple[Any, ...], Counter]]
+
+
+def instance_cells(rows: Sequence[Mapping[str, Any]]) -> Cells:
+    """Every cell column's counts per step, computed once per instance."""
+    return {column: _cells(rows, column) for column in CELL_KINDS.values()}
+
+
+def _step_rows(src: SeamSources, ordinal: int, cells: Cells) -> list[dict[str, Any]]:
     found = []
     pair = (src.release(ordinal), src.release(ordinal + 1))
     neighbours = [
@@ -218,7 +241,7 @@ def _step_rows(
         if 0 <= o < src.instance.last
     ]
     for kind, column in CELL_KINDS.items():
-        by_step = _cells(rows, column)
+        by_step = cells[column]
         here = by_step.get(pair, Counter())
         near = [by_step.get(n, Counter()) for n in neighbours]
         for cell in sorted({c for name, c in here if name == "events"}):
@@ -237,35 +260,57 @@ def _step_rows(
 def seam_checks(src: SeamSources, rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """One check per declared seam (a row per step and cell, or one row saying why none)."""
     out = []
+    cells = instance_cells(rows)
     for seam in DECLARED_SEAMS:
         steps, reason = seam_steps(seam, src)
         base = {"instance": src.instance.cut, "seam": seam.name}
-        checked = [r for o in steps for r in _step_rows(src, o, rows)]
+        checked = [r for o in steps for r in _step_rows(src, o, cells)]
         if not checked:
             status = "not_dated" if reason else "not_held"
             reason = reason or ("no event on its steps" if steps else "no step of the instance")
             out.append({**base, "status": status, "reason": reason})
             continue
-        status = "unabsorbed" if any(r["unabsorbed"] for r in checked) else "absorbed"
+        absorbed = not any(r["unabsorbed"] for r in checked)
+        status = "generic_cells_absorbed" if absorbed else "unabsorbed"
         out += [{**base, "status": status, "reason": "", **r} for r in checked]
     return out
 
 
+#: A seam checked on several steps or cells takes the first of its rows' statuses here:
+#: unabsorbed anywhere is unabsorbed.
+_PRECEDENCE: Final[tuple[str, ...]] = (
+    "unabsorbed",
+    "generic_cells_absorbed",
+    "not_dated",
+    "not_held",
+)
+
+
 def seam_report(checks: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Each seam's status, and the unabsorbed ones listed for review before any reading."""
-    status = {row["seam"]: row["status"] for row in checks}
+    """Each seam's status (unabsorbed when any of its rows is), the unabsorbed ones listed
+    for review before any reading, and every seam's own comparison of 6.3, not yet checked."""
+    status: dict[str, str] = {}
+    for row in checks:
+        held = status.get(row["seam"])
+        if held is None or _PRECEDENCE.index(row["status"]) < _PRECEDENCE.index(held):
+            status[row["seam"]] = row["status"]
     return {
         "status": dict(sorted(status.items())),
         "unabsorbed": sorted(s for s, v in status.items() if v == "unabsorbed"),
         "not_checked": sorted(s for s, v in status.items() if v in ("not_held", "not_dated")),
+        "specific_comparisons_not_checked": {
+            seam.name: seam.compared for seam in DECLARED_SEAMS if seam.name in status
+        },
     }
 
 
 __all__ = [
     "CELL_KINDS",
+    "Cells",
     "SEAM_SCHEMA",
     "STATUSES",
     "SeamSources",
+    "instance_cells",
     "seam_checks",
     "seam_report",
     "seam_steps",

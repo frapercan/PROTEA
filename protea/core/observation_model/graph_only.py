@@ -15,35 +15,49 @@ counted ``unexplained`` (invariant 33). Each gain is also attributed (rule 2,
 where it hashes to the view the store checked for that release (go-basic's where one
 exists); a release whose two builds differ (2.7) is not served, and its steps are listed.
 
-**Where it runs.** The window frame is the platform truth's own code
-(:mod:`protea.core.own_graph_frame`), which imports the platform's database layer, so this
-module runs on the platform (``attribute_knowledge_transitions``), not in the cluster job,
-whose builder code holds the standard library and ``pyarrow`` only.
+**Steps outer, slices inner.** One step's two views, its events and its
+:class:`WindowCauses` are built once, then every slice of the proteins at risk at its
+earlier end is read against them; the view facts are read from the store once per
+:class:`TruthViews` and each step's events with a filter on its GO ordinals. The steps are
+independent and their tallies add up exactly, so they run in processes of their own, sized
+from a probe of the steps with the most proteins at risk
+(:mod:`protea.core.knowledge_presence.sized_work`).
+
+**Where it runs.** The window frame's rules are the platform truth's own
+(:mod:`protea.core._own_graph_truth`, re-exported by :mod:`protea.core.own_graph_frame`),
+kept apart from the database layer, so this module runs in the cluster's observation
+attribution job (:mod:`.build`) as in the platform's ``attribute_knowledge_transitions``.
+
+Standard library and ``pyarrow`` only.
 """
 
 from __future__ import annotations
 
+import functools
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Final
 
+import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from protea.core._end_ontology import EndOntology, named
 from protea.core.knowledge_presence.keys import evidence_group
-from protea.core.knowledge_presence.observation import TRUTH_ONLY, is_member
+from protea.core.knowledge_presence.observation import MEMBER_RULES, TRUTH_ONLY
 from protea.core.knowledge_presence.ontology_files import ASPECTS
+from protea.core.knowledge_presence.sized_work import Report, SizedWork, run_piece, start_process
 from protea.core.knowledge_presence.store import Slice, Store, present, read_slice
 from protea.core.knowledge_presence.window import window_events
-from protea.core.observation_model.attribute import step_flags
+from protea.core.observation_model.attribute import SLICE_SIZE, step_flags
 from protea.core.observation_model.instruments import Instance
 from protea.core.observation_model.ontology_steps import OntologySteps
 from protea.core.observation_model.rules import Attribution, EventInputs, attribute
 from protea.core.observation_model.tally import AttributionTally
 from protea.core.ontology_history.causes import Cause, WindowCauses
 from protea.core.ontology_history.facts import Fact, Kind, Layer
-from protea.core.ontology_history.read import facts_at
 from protea.core.ontology_history.truth import view_sha256
 
 #: The fact kinds a truth view is projected from (``facts.Kind``).
@@ -91,13 +105,21 @@ def projected_view(facts: Iterable[Fact]) -> EndOntology:
     )
 
 
+def _present_at(table: pa.Table, ordinal: int) -> pa.Table:
+    column, at = ("presence_low", ordinal) if ordinal < 64 else ("presence_high", ordinal - 64)
+    bits = pc.bit_wise_and(table.column(column), pa.scalar(1 << at, pa.uint64()))
+    return table.filter(pc.not_equal(bits, 0))
+
+
 class TruthViews:
     """Each GO release's truth view, projected from the ontology history store's facts.
 
     The projection of the ``go`` layer is the go.obo view; it is the truth view where the
     store's check says go-basic's view equals it (or no go-basic exists). Where they differ
     (two builds in one folder, 2.7) the release's view is not served: :meth:`__call__`
-    returns ``None`` and the steps that need it are recorded as not read.
+    returns ``None`` and the steps that need it are recorded as not read. The facts of the
+    kinds a view needs are read from the store once; the two views last asked for are kept
+    (steps in order read each release as a later end, then as an earlier one).
     """
 
     def __init__(self, ontology: OntologySteps) -> None:
@@ -106,15 +128,30 @@ class TruthViews:
             columns=["ordinal", "view_sha256"],
         )
         self.expected = {int(r["ordinal"]): str(r["view_sha256"]) for r in table.to_pylist()}
-        self.store = ontology.store
+        self.facts = pq.read_table(
+            ontology.store.folder / "ontology_facts.parquet",
+            columns=[
+                "kind",
+                "subject",
+                "predicate",
+                "object",
+                "layer",
+                "presence_low",
+                "presence_high",
+            ],
+            filters=[("layer", "=", int(Layer.GO)), ("kind", "in", [int(k) for k in _VIEW_KINDS])],
+        )
         self._views: dict[int, EndOntology | None] = {}
 
     def __call__(self, ordinal: int) -> EndOntology | None:
         if ordinal not in self._views:
-            view = projected_view(facts_at(self.store, ordinal, _VIEW_KINDS))
+            rows = _present_at(self.facts, ordinal).to_pylist()
+            facts = (
+                Fact(r["kind"], r["subject"], r["predicate"], r["object"], r["layer"]) for r in rows
+            )
+            view = projected_view(facts)
             found = view if view_sha256(view) == self.expected.get(ordinal) else None
-            # A run of steps reads each release as a later end, then as an earlier one.
-            self._views = {k: v for k, v in self._views.items() if k >= ordinal - 1}
+            self._views = dict(list(self._views.items())[-1:])
             self._views[ordinal] = found
         return self._views[ordinal]
 
@@ -142,16 +179,6 @@ def _names(ends: tuple[EndOntology, EndOntology], raw: Iterable[str]) -> dict[st
         if new:
             found[next(iter(new))] = next(iter(old)) if old else go_id
     return found
-
-
-def _step_events(ontology: OntologySteps, go: tuple[int, int]) -> list[dict[str, Any]]:
-    table = pq.read_table(ontology.store.folder / "ontology_events.parquet")
-    keep = pc.and_(
-        pc.greater_equal(table.column("from_ordinal"), go[0]),
-        pc.less_equal(table.column("to_ordinal"), go[1]),
-    )
-    rows: list[dict[str, Any]] = table.filter(keep).to_pylist()
-    return rows
 
 
 def _key(gain: Mapping[str, Any], cause: Cause) -> tuple[Any, ...]:
@@ -184,56 +211,152 @@ def counted_gain(
     return row, attribute(inputs), ("", "")
 
 
+def member_runs(store: Store, last: int) -> pa.Table:
+    """The member runs under the truth-only rule that start before the ordinal ``last``."""
+    flags = list(MEMBER_RULES[TRUTH_ONLY])
+    table = pq.read_table(
+        store.folder / "members.parquet",
+        columns=["accession", "first", "last", *flags],
+        filters=[("first", "<", last)],
+    )
+    member = functools.reduce(pc.or_, (table.column(flag) for flag in flags))
+    return table.filter(member).select(["accession", "first", "last"])
+
+
+def at_risk_at(runs: pa.Table, ordinal: int) -> list[str]:
+    """The accessions a member run covers at ``ordinal``: those at risk at a step from it."""
+    held = runs.filter(
+        pc.and_(
+            pc.less_equal(runs.column("first"), ordinal),
+            pc.greater_equal(runs.column("last"), ordinal),
+        )
+    )
+    return sorted(set(held.column("accession").to_pylist()))
+
+
+def _slices(accessions: Sequence[str], size: int) -> Iterator[Sequence[str]]:
+    for start in range(0, len(accessions), size):
+        yield accessions[start : start + size]
+
+
 class OwnAxis:
-    """One instance's own-axis graph-only gains, counted by cause and attributed."""
+    """One store's own-axis graph-only gains, counted by cause and attributed, a step at a time."""
 
     def __init__(self, store: Store, ontology: OntologySteps) -> None:
         self.store, self.ontology = store, ontology
         self.views = TruthViews(ontology)
-        self.not_served: set[tuple[int, int]] = set()
 
-    def step(self, ordinal: int, accessions: Sequence[str], tally: AttributionTally) -> None:
-        """The graph-only gains of the step ``ordinal -> ordinal + 1`` over ``accessions``."""
+    def go_pair(self, ordinal: int) -> tuple[int, int]:
+        """The GO ordinals the snapshots of the step ``ordinal -> ordinal + 1`` read."""
         s0, s1 = self.store.snapshots[ordinal], self.store.snapshots[ordinal + 1]
-        go = (self.ontology.go_ordinal(s0.release), self.ontology.go_ordinal(s1.release))
-        if go[0] == go[1] or not accessions:
+        return self.ontology.go_ordinal(s0.release), self.ontology.go_ordinal(s1.release)
+
+    def step_events(self, go: tuple[int, int]) -> list[dict[str, Any]]:
+        """The ``go`` layer's events of the GO steps inside ``go``, read by their ordinals."""
+        table = pq.read_table(
+            self.ontology.store.folder / "ontology_events.parquet",
+            filters=[
+                ("from_ordinal", ">=", go[0]),
+                ("to_ordinal", "<=", go[1]),
+                ("layer", "=", int(Layer.GO)),
+            ],
+        )
+        rows: list[dict[str, Any]] = table.to_pylist()
+        return rows
+
+    def step(
+        self, ordinal: int, at_risk: Sequence[str], tally: AttributionTally, size: int
+    ) -> None:
+        """The graph-only gains of the step ``ordinal -> ordinal + 1`` over ``at_risk``, in
+        slices of ``size``; its views, events and causes built once."""
+        s0, s1 = self.store.snapshots[ordinal], self.store.snapshots[ordinal + 1]
+        go = self.go_pair(ordinal)
+        if go[0] == go[1] or not at_risk:
             return
         views = (self.views(go[0]), self.views(go[1]))
         if views[0] is None or views[1] is None:
-            self.not_served.add((s0.release, s1.release))
+            tally.views_not_served.add((s0.release, s1.release))
             return
         ends = (views[0], views[1])
         flags = step_flags(self.store, self.ontology, ordinal)
-        causes = WindowCauses(ends, _step_events(self.ontology, go))
-        frame = window_events(self.store, s0.release, s1.release, accessions, ends)
-        piece = read_slice(self.store, accessions)
-        attributed = []
-        for gain in frame["gains"]:
-            if gain["origin"] != "graph_only":
-                continue
-            accession = gain["accession"]
-            held0, denied0 = _truth_ids(piece, accession, ordinal)
-            held1, _ = _truth_ids(piece, accession, ordinal + 1)
-            found = causes.graph_only_causes(
-                gain["term"], _names(ends, held0 & held1), _names(ends, denied0)
-            )
-            attributed.append(counted_gain(tally, gain, found, flags))
-        tally.add_events("own_axis", attributed)
-
-    def instance(
-        self, instance: Instance, slices: Iterable[Sequence[str]], tally: AttributionTally
-    ) -> None:
-        """Every step of the instance over the slices, each at risk at the step's start."""
-        for piece in slices:
-            members = read_slice(self.store, piece)
-            for ordinal in range(instance.last):
-                at_risk = [a for a in piece if _member(members, a, ordinal)]
-                self.step(ordinal, at_risk, tally)
+        causes = WindowCauses(ends, self.step_events(go))
+        for accessions in _slices(at_risk, size):
+            frame = window_events(self.store, s0.release, s1.release, accessions, ends)
+            piece = read_slice(self.store, accessions)
+            attributed = []
+            for gain in frame["gains"]:
+                if gain["origin"] != "graph_only":
+                    continue
+                accession = gain["accession"]
+                held0, denied0 = _truth_ids(piece, accession, ordinal)
+                held1, _ = _truth_ids(piece, accession, ordinal + 1)
+                found = causes.graph_only_causes(
+                    gain["term"], _names(ends, held0 & held1), _names(ends, denied0)
+                )
+                attributed.append(counted_gain(tally, gain, found, flags))
+            tally.add_events("own_axis", attributed)
 
 
-def _member(piece: Slice, accession: str, ordinal: int) -> bool:
-    run = piece.run_at(accession, ordinal)
-    return is_member(run.flags() if run else None, TRUTH_ONLY)
+@dataclass(frozen=True)
+class _OwnProcess:
+    """What a process reads once for the own-axis steps it is given."""
+
+    axis: OwnAxis
+    runs: pa.Table
+    slice_size: int
 
 
-__all__ = ["OwnAxis", "TruthViews", "counted_gain", "projected_view"]
+def _own_setup(store: Store, folder: Path, last: int, slice_size: int) -> _OwnProcess:
+    return _OwnProcess(OwnAxis(store, OntologySteps(folder)), member_runs(store, last), slice_size)
+
+
+def _own_step(state: _OwnProcess, ordinal: int) -> AttributionTally:
+    tally = AttributionTally()
+    state.axis.step(ordinal, at_risk_at(state.runs, ordinal), tally, state.slice_size)
+    return tally
+
+
+def own_axis(
+    store: Store,
+    ontology: OntologySteps,
+    instance: Instance,
+    tally: AttributionTally,
+    processes: int | None = 1,
+    slice_size: int = SLICE_SIZE,
+    report: Report | None = None,
+) -> None:
+    """Every own-axis step of the instance whose GO releases differ, added to ``tally``."""
+    runs = member_runs(store, instance.last)
+    axis = OwnAxis(store, ontology)
+    steps = [o for o in range(instance.last) if len(set(axis.go_pair(o))) == 2]
+
+    def local(indices: Sequence[int]) -> Iterator[AttributionTally]:
+        state = _OwnProcess(axis, runs, slice_size)
+        for i in indices:
+            yield _own_step(state, steps[i])
+
+    work = SizedWork(
+        steps,
+        start_process,
+        lambda threads: (
+            _own_setup,
+            (store, ontology.store.folder, instance.last, slice_size),
+            threads,
+        ),
+        functools.partial(run_piece, _own_step),
+        local,
+        tally.add_tally,
+        report or Report(),
+    )
+    work.run(processes, lambda: [len(at_risk_at(runs, o)) for o in steps])
+
+
+__all__ = [
+    "OwnAxis",
+    "TruthViews",
+    "at_risk_at",
+    "counted_gain",
+    "member_runs",
+    "own_axis",
+    "projected_view",
+]

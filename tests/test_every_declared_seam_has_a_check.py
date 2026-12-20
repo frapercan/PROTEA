@@ -4,9 +4,11 @@ The seams of the addendum's 6.3 are declared as data, each with the instrument e
 spans and how its steps are found. Every instance writes at least one row per declared
 seam: on each step and cell the seam lies on, its events and its world-classed events beside
 the neighbouring steps' and the description-length gain of a step boundary there
-(``absorbed`` or ``unabsorbed``), or one row saying why it was not checked (``not_held``: no
-step of the instance; ``not_dated``: an input the stores do not hold). The seam report lists
-the unabsorbed ones for review, and the declared tables are recorded by their sha256.
+(``generic_cells_absorbed`` or ``unabsorbed``), or one row saying why it was not checked
+(``not_held``: no step of the instance; ``not_dated``: an input the stores do not hold).
+The seam report lists the unabsorbed ones for review (a seam unabsorbed on any of its rows
+is unabsorbed) and names each seam's own comparison of 6.3 as not yet checked; the
+declared tables are recorded by their sha256.
 """
 
 from __future__ import annotations
@@ -65,6 +67,12 @@ def test_every_declared_seam_has_a_check(cut: int, instances: dict[int, Observat
     assert report["unabsorbed"] == sorted(
         name for name, status in report["status"].items() if status == "unabsorbed"
     )
+    # A seam unabsorbed on any of its steps or cells is unabsorbed.
+    assert set(report["unabsorbed"]) == {r["seam"] for r in rows if r["status"] == "unabsorbed"}
+    # Each seam's own comparison of 6.3 is named as not yet checked, never reported absorbed.
+    assert report["specific_comparisons_not_checked"] == {
+        seam.name: seam.compared for seam in DECLARED_SEAMS
+    }
 
 
 def test_a_seam_on_the_instances_steps_is_compared_with_its_neighbours(
