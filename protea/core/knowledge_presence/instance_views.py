@@ -42,7 +42,10 @@ from pathlib import Path
 from typing import Any
 
 from protea.core.knowledge_presence.build import build_store, request_from_list
+from protea.core.knowledge_presence.keys import KeyRefused
 from protea.core.knowledge_presence.manifest import builder_files
+from protea.core.knowledge_presence.ontology_files import OboRefused
+from protea.core.knowledge_presence.snapshots import StoreRefused
 from protea.core.knowledge_presence.store import Store, open_store
 from protea.core.knowledge_presence.view import compare_view
 
@@ -88,6 +91,12 @@ def built_already(root: Path, store: Store, mark: int) -> Path | None:
         if is_the_same_build(json.loads(manifest.read_text(encoding="utf-8")), store, mark):
             return folder
     return None
+
+
+def marks_the_store_lacks(store: Store, marks: Sequence[int]) -> list[int]:
+    """The marks that are not snapshots of ``store``: a view is read at a snapshot it holds."""
+    held = {snapshot.release for snapshot in store.snapshots}
+    return [mark for mark in marks if mark not in held]
 
 
 def builder_disagreements(store: Store, revision: str, code_dir: Path) -> list[str]:
@@ -156,11 +165,19 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     store = open_store(Path(args.store))
+    marks = [int(mark) for mark in args.view_marks.split(",")]
     said = builder_disagreements(store, args.revision, Path(args.code_dir))
+    lacked = marks_the_store_lacks(store, marks)
+    if lacked:
+        said.append(f"the store has no snapshot at {lacked}, so it has no view there")
     if said:
         print(json.dumps({"status": "refused", "reason": "; ".join(said)}))
         return 2
-    record = compare_marks(store, args, [int(mark) for mark in args.view_marks.split(",")])
+    try:
+        record = compare_marks(store, args, marks)
+    except (StoreRefused, KeyRefused, OboRefused) as refused:
+        print(json.dumps({"status": "refused", "reason": str(refused)}))
+        return 2
     print(
         json.dumps(
             {
