@@ -73,8 +73,11 @@ ENTRY_POINTS = {
     "protea.core.cut_photo.companion": frozenset({"pyarrow"}),
     "protea.core.cut_photo.gpad_census": frozenset({"pyarrow"}),
     "protea.core.cut_photo.declaring_release": frozenset({"pyarrow"}),
-    # The knowledge presence store and its instance views are built on a CPU node.
+    # The knowledge presence store and its instance views are built on a CPU node, and so is
+    # the pass that compares those views when the store is already built, which stays outside
+    # the builder's own closure on purpose (instance_views' docstring says why).
     "protea.core.knowledge_presence.build": frozenset({"pyarrow"}),
+    "protea.core.knowledge_presence.instance_views": frozenset({"pyarrow"}),
     # So are the ontology history store and its instance views.
     "protea.core.ontology_history.build": frozenset({"pyarrow"}),
     # So are the protein facts store, its flat-file passes and its instance views.
@@ -117,6 +120,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/calibration_fit.sh",
         "deploy/cluster/world_model.sh",
         "deploy/cluster/knowledge_presence.sh",
+        "deploy/cluster/compare_instance_views.sh",
         "deploy/cluster/ontology_history.sh",
         "deploy/cluster/protein_facts.sh",
         "deploy/cluster/uniref50_extract.sh",
