@@ -23,8 +23,10 @@
 # on a compute node and on the login node (the standard library), of
 # protea.core.cut_photo.companion and .gpad_census, the photo companion and the GPAD and GPI
 # census (pyarrow), of protea.core.knowledge_presence.build, the knowledge presence store
-# and its instance views, and of .instance_views, which compares those views when the store
-# is already built (pyarrow), of protea.core.ontology_history.build, the ontology
+# and its instance views, of .instance_views, which compares those views when the store
+# is already built, and of .prefix_invariance, which reads invariant 6 on it by setting the
+# bits above a cut to a declared pattern, both outside the builder's own closure (pyarrow),
+# of protea.core.ontology_history.build, the ontology
 # history store and its instance views (pyarrow), and of protea.core.protein_facts.build,
 # the protein facts store, its flat-file passes and its instance views (pyarrow), with
 # uniref50_stream.sh, which the jobs that read a UniRef archive or its lines source,
@@ -119,6 +121,7 @@ protea/core/knowledge_presence/manifest.py
 protea/core/knowledge_presence/naming.py
 protea/core/knowledge_presence/observation.py
 protea/core/knowledge_presence/ontology_files.py
+protea/core/knowledge_presence/prefix_invariance.py
 protea/core/knowledge_presence/read.py
 protea/core/knowledge_presence/reduce.py
 protea/core/knowledge_presence/side_read.py
@@ -255,6 +258,7 @@ deploy/cluster/calibration_fit.sh
 deploy/cluster/world_model.sh
 deploy/cluster/knowledge_presence.sh
 deploy/cluster/compare_instance_views.sh
+deploy/cluster/compare_prefix_invariance.sh
 deploy/cluster/ontology_history.sh
 deploy/cluster/protein_facts.sh
 deploy/cluster/uniref50_extract.sh
