@@ -126,6 +126,68 @@ def test_a_builder_that_is_not_the_stores_refuses_before_anything_is_built(
     assert not (tmp_path / "views-refused").exists()
 
 
+def test_a_mark_the_store_has_no_snapshot_at_refuses(
+    built: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    tmp_path, store = built
+    assert (
+        instance_views.main(
+            [
+                "--store",
+                str(store),
+                "--snapshots",
+                str(tmp_path / "snapshots.json"),
+                "--out",
+                str(tmp_path / "stores"),
+                "--work",
+                str(tmp_path / "work-views"),
+                "--revision",
+                REVISION,
+                "--view-marks",
+                "160,165",
+                "--views-out",
+                str(tmp_path / "views-no-such-mark"),
+            ]
+        )
+        == 2
+    )
+    said = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert said["status"] == "refused" and "165" in said["reason"]
+    assert not (tmp_path / "views-no-such-mark").exists()
+
+
+def test_a_store_that_does_not_verify_refuses_before_anything_is_built(
+    built: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    tmp_path, _ = built
+    not_a_store = tmp_path / "not-a-store"
+    not_a_store.mkdir()
+    assert (
+        instance_views.main(
+            [
+                "--store",
+                str(not_a_store),
+                "--snapshots",
+                str(tmp_path / "snapshots.json"),
+                "--out",
+                str(tmp_path / "stores"),
+                "--work",
+                str(tmp_path / "work-views"),
+                "--revision",
+                REVISION,
+                "--view-marks",
+                "160",
+                "--views-out",
+                str(tmp_path / "views-not-a-store"),
+            ]
+        )
+        == 2
+    )
+    said = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert said["status"] == "refused" and "manifest.json" in said["reason"]
+    assert not (tmp_path / "views-not-a-store").exists()
+
+
 def test_a_build_of_other_inputs_or_cut_short_is_not_reused(built: tuple[Path, Path]) -> None:
     tmp_path, store = built
     opened = open_store(store)
