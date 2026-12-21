@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from protea.core.knowledge_presence import build, instance_views
+from protea.core.knowledge_presence import build, instance_views, reading_a_built_store
 from protea.core.knowledge_presence.manifest import builder_files
 from protea.core.knowledge_presence.store import open_store
 from tests.helpers.presence_photos import scenario_specs, write_snapshot_list
@@ -192,27 +192,35 @@ def test_a_build_of_other_inputs_or_cut_short_is_not_reused(built: tuple[Path, P
     tmp_path, store = built
     opened = open_store(store)
     at_160 = next(p for p in (tmp_path / "views" / "160").iterdir() if p.is_dir())
-    assert instance_views.built_already(at_160.parent, opened, 160) == at_160
+    assert reading_a_built_store.built_already(at_160.parent, opened, 160) == at_160
     # The same build is not a build at another mark, whatever its folder holds.
-    assert instance_views.built_already(at_160.parent, opened, 172) is None
+    assert reading_a_built_store.built_already(at_160.parent, opened, 172) is None
     # A build that was cut short keeps a dotted name and is never read as a store.
     cut_short = at_160.parent / ".building-7-160"
     cut_short.mkdir()
     (cut_short / "manifest.json").write_text(
         (at_160 / "manifest.json").read_text(encoding="utf-8"), encoding="utf-8"
     )
-    assert instance_views.built_already(at_160.parent, opened, 160) == at_160
+    assert reading_a_built_store.built_already(at_160.parent, opened, 160) == at_160
     # What a build has to agree on, clause by clause: the inputs, the cut, the builder and
     # that it finished. Each of these is a build of something else.
     manifest = json.loads((at_160 / "manifest.json").read_text(encoding="utf-8"))
-    assert instance_views.is_the_same_build(manifest, opened, 160)
-    assert not instance_views.is_the_same_build({**manifest, "status": "refused"}, opened, 160)
-    assert not instance_views.is_the_same_build({**manifest, "mark": 172}, opened, 160)
-    assert not instance_views.is_the_same_build({**manifest, "revision": "1" * 40}, opened, 160)
-    assert not instance_views.is_the_same_build({**manifest, "builder_files": {}}, opened, 160)
+    assert reading_a_built_store.is_the_same_build(manifest, opened, 160)
+    assert not reading_a_built_store.is_the_same_build(
+        {**manifest, "status": "refused"}, opened, 160
+    )
+    assert not reading_a_built_store.is_the_same_build({**manifest, "mark": 172}, opened, 160)
+    assert not reading_a_built_store.is_the_same_build(
+        {**manifest, "revision": "1" * 40}, opened, 160
+    )
+    assert not reading_a_built_store.is_the_same_build(
+        {**manifest, "builder_files": {}}, opened, 160
+    )
     sources = [{**source} for source in manifest["sources"]]
     sources[0]["gaf_sha256"] = "0" * 64
-    assert not instance_views.is_the_same_build({**manifest, "sources": sources}, opened, 160)
+    assert not reading_a_built_store.is_the_same_build(
+        {**manifest, "sources": sources}, opened, 160
+    )
 
 
 def test_the_pass_is_outside_the_builders_import_closure() -> None:

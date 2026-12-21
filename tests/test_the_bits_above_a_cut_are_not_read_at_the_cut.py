@@ -271,7 +271,16 @@ def test_the_files_mutated_are_those_that_carry_state_above_a_cut(
 
 
 def test_the_pass_is_outside_the_builders_import_closure() -> None:
-    """Writing this into view.py would change the builder of every store built afterwards."""
+    """Writing this into view.py would change the builder of every store built afterwards.
+
+    The guards this pass shares with ``instance_views`` are asserted here as well. They sit in
+    their own module and the closure is what keeps them harmless: it is reached by imports, so a
+    module the builder does not import can grow without touching the builder, and one it does
+    import cannot. The pass being outside says nothing about a module the pass imports, which is
+    why the shared one is named here too.
+    """
     files = builder_files(ROOT)
     assert "protea/core/knowledge_presence/prefix_invariance.py" not in files
+    assert "protea/core/knowledge_presence/instance_views.py" not in files
+    assert "protea/core/knowledge_presence/reading_a_built_store.py" not in files
     assert "protea/core/knowledge_presence/view.py" in files

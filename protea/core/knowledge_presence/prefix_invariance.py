@@ -72,10 +72,15 @@ from protea.core.knowledge_presence.build import build_store, request_from_list
 from protea.core.knowledge_presence.keys import KeyRefused
 from protea.core.knowledge_presence.manifest import (
     StoreUnverified,
-    builder_files,
     content_files_of,
 )
 from protea.core.knowledge_presence.ontology_files import OboRefused
+from protea.core.knowledge_presence.reading_a_built_store import (
+    builder_disagreements,
+    built_already,
+    marks_the_store_lacks,
+    refused,
+)
 from protea.core.knowledge_presence.snapshots import StoreRefused
 from protea.core.knowledge_presence.spill import ROW_GROUP_ROWS, RowGroups
 from protea.core.knowledge_presence.store import Store, open_store
@@ -226,50 +231,6 @@ def _remove(folder: Path) -> None:
     folder.rmdir()
 
 
-def marks_the_store_lacks(store: Store, marks: Sequence[int]) -> list[int]:
-    """The marks that are not snapshots of ``store``: a view is read at a snapshot it holds."""
-    held = {snapshot.release for snapshot in store.snapshots}
-    return [mark for mark in marks if mark not in held]
-
-
-def builder_disagreements(store: Store, revision: str, code_dir: Path) -> list[str]:
-    """Why the builder given is not the one that built ``store``, if it is not."""
-    said = []
-    if store.manifest["revision"] != revision:
-        said.append(f"the store was built at revision {store.manifest['revision']}, not {revision}")
-    files, recorded = builder_files(code_dir), store.manifest["builder_files"]
-    if files != recorded:
-        named = sorted(set(files) ^ set(recorded)) or sorted(
-            name for name, sha in files.items() if recorded.get(name) != sha
-        )
-        said.append(f"the builder files under {code_dir} are not the store's: {named[:5]}")
-    return said
-
-
-def built_already(root: Path, store: Store, mark: int) -> Path | None:
-    """A build of ``store``'s own inputs at ``mark`` already on disk, if there is one."""
-    if not root.is_dir():
-        return None
-    for folder in sorted(root.iterdir()):
-        if folder.name.startswith("."):
-            continue
-        manifest = folder / "manifest.json"
-        if not manifest.is_file():
-            continue
-        candidate = json.loads(manifest.read_text(encoding="utf-8"))
-        sources = [s for s in store.manifest["sources"] if int(s["release"]) <= mark]
-        if (
-            candidate.get("status") == "complete"
-            and int(candidate.get("mark", -1)) == mark
-            and int(candidate.get("format", 1)) == store.format
-            and candidate.get("revision") == store.manifest["revision"]
-            and candidate.get("builder_files") == store.manifest["builder_files"]
-            and candidate.get("sources") == sources
-        ):
-            return folder
-    return None
-
-
 def merged_record(target: Path, marks: dict[str, Any], store: Store, job: str | None) -> dict:
     """The record on disk with ``marks`` written over its own: a narrow run never shortens it."""
     held: dict[str, Any] = {}
@@ -324,12 +285,6 @@ def compare_marks(
     record = merged_record(target, read, store, args.job_id)
     target.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return record
-
-
-def refused(reason: str) -> int:
-    """A refusal is an answer: the reason on stdout, as the build job writes it, and exit 2."""
-    print(json.dumps({"status": "refused", "reason": reason}))
-    return 2
 
 
 def _parser() -> argparse.ArgumentParser:
