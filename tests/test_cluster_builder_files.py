@@ -73,11 +73,15 @@ ENTRY_POINTS = {
     "protea.core.cut_photo.companion": frozenset({"pyarrow"}),
     "protea.core.cut_photo.gpad_census": frozenset({"pyarrow"}),
     "protea.core.cut_photo.declaring_release": frozenset({"pyarrow"}),
-    # The knowledge presence store and its instance views are built on a CPU node, and so is
-    # the pass that compares those views when the store is already built, which stays outside
-    # the builder's own closure on purpose (instance_views' docstring says why).
+    # The knowledge presence store and its instance views are built on a CPU node, and so are
+    # the two passes read against a store that is already built: the one that compares its
+    # views (invariant 7) and the one that sets the bits above a cut to a declared pattern
+    # (invariant 6). Both stay outside the builder's own closure on purpose, and each
+    # docstring says why: a pass inside it would change the builder of every store built
+    # afterwards and leave the stores already written unable to agree with their own views.
     "protea.core.knowledge_presence.build": frozenset({"pyarrow"}),
     "protea.core.knowledge_presence.instance_views": frozenset({"pyarrow"}),
+    "protea.core.knowledge_presence.prefix_invariance": frozenset({"pyarrow"}),
     # So are the ontology history store and its instance views.
     "protea.core.ontology_history.build": frozenset({"pyarrow"}),
     # So are the protein facts store, its flat-file passes and its instance views.
@@ -121,6 +125,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/world_model.sh",
         "deploy/cluster/knowledge_presence.sh",
         "deploy/cluster/compare_instance_views.sh",
+        "deploy/cluster/compare_prefix_invariance.sh",
         "deploy/cluster/ontology_history.sh",
         "deploy/cluster/protein_facts.sh",
         "deploy/cluster/uniref50_extract.sh",
