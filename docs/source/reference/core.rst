@@ -1102,6 +1102,96 @@ store reproduces every pass's counts per family (invariant 43) and is read at a 
    :members:
    :show-inheritance:
 
+Observation model
+-----------------
+
+``protea.core.observation_model`` separates, in every transition of a knowledge presence
+store, what the world changed from what the instrument it was read with changed (the design
+addendum on the history of the ontology and of the annotation set, section 6; decision
+B10 (a): deterministic, nothing fitted beyond the pre-cut naming of the campaign blocks).
+Every event of every atomic step of an instance (gain, loss, evidence upgrade or downgrade,
+recoded, censored) gets one primary class by the first rule of the table that matches it
+(``rules``: censored, ontology, identity, scope, format, recoding, ontology rule, mapping,
+inter-ontology inference, electronic with stable support, phylogenetic, curated inference,
+truth, missing input, otherwise), with the bitmask of every rule that matched and of its
+flags (invariant 45). The rules read the presence store's side tables (the with/from of every
+key, the applied mappings, the census), the member histories of the phylogenetic and curated
+inferences, and the ontology history store's annotation-rule events, archive gaps and
+published mappings, every one at or before the step's later snapshot (``inputs``,
+``ontology_steps``; invariant 46). The graph-only gains of the own-axis steps are counted by
+the ontology event that caused them, ``unexplained`` when none did (``graph_only``,
+invariant 33), over each end's truth view projected from the ontology history store.
+
+Per instance, the instrument history is the declared rows I01 to I42 (reporting only, never
+an input) beside the rows measured from the instance's own steps, and each atomic step gets
+its instrument state (``instruments``); every declared seam is checked on its steps and
+cells against the neighbouring steps, or says why it was not (``seams``, invariant 47). The
+three arms of S12c are declared as data, with no architecture chosen (``declared``). The
+counts, the review list of ``unattributed`` and ``unresolved`` pairs and the rule-order
+effect come from ``tally``; ``reading`` observes one instance; ``files`` writes the
+observation store, ``observation/<mark>/<manifest sha256>/``, whose manifest records its
+inputs, the declared tables' sha256s and its builder files. The cluster's observation
+attribution job (``deploy/cluster/observation_model.sh``, ``python -m
+protea.core.observation_model.build``) builds it for every instance of a store, the own axis
+aside; the platform's ``attribute_knowledge_transitions`` writes the same files for one
+instance, the own axis included when the ontology history store is given. The scored truth
+is never touched (invariant 48): no class removes an event from the store, the population or
+the truth, and the evidence group stays a signal.
+
+.. automodule:: protea.core.observation_model
+
+.. automodule:: protea.core.observation_model.declared
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.observation_model.rules
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.observation_model.ontology_steps
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.observation_model.inputs
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.observation_model.instruments
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.observation_model.attribute
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.observation_model.graph_only
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.observation_model.tally
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.observation_model.seams
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.observation_model.reading
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.observation_model.files
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.observation_model.build
+   :members:
+   :show-inheritance:
+
+.. automodule:: protea.core.operations.attribute_knowledge_transitions
+   :members:
+   :show-inheritance:
+
 The stores as declared sets
 ---------------------------
 

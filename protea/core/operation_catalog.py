@@ -32,13 +32,12 @@ from protea.core.contracts.operation import Operation
 from protea.core.contracts.registry import OperationRegistry
 from protea.core.operation_spec import OperationSpec
 from protea.core.operations import apply_world_model as world_model_apply
+from protea.core.operations import attribute_knowledge_transitions as presence_attribution
 from protea.core.operations import check_presence_against_window_truth as presence_check
 from protea.core.operations import export_world_model_training_set as world_model_export
 from protea.core.operations import load_world_model_weights as world_model_load
 from protea.core.operations import measure_knowledge_transitions as presence_counts
-from protea.core.operations.analyze_annotation_evolution import (
-    AnalyzeAnnotationEvolutionOperation,
-)
+from protea.core.operations.analyze_annotation_evolution import AnalyzeAnnotationEvolutionOperation
 from protea.core.operations.apply_calibrated_maximum import ApplyCalibratedMaximumOperation
 from protea.core.operations.apply_coverage_guarantee import ApplyCoverageGuaranteeOperation
 from protea.core.operations.apply_learned_encoder import ApplyLearnedEncoderOperation
@@ -51,9 +50,7 @@ from protea.core.operations.audit_evaluation_frames import AuditEvaluationFrames
 from protea.core.operations.audit_per_protein_artifacts import AuditPerProteinArtifactsOperation
 from protea.core.operations.build_go_cooccurrence import BuildGoCooccurrenceOperation
 from protea.core.operations.build_method_bundle import BuildMethodBundleOperation
-from protea.core.operations.compare_paired_panels import (
-    ComparePairedPanelsOperation,
-)
+from protea.core.operations.compare_paired_panels import ComparePairedPanelsOperation
 from protea.core.operations.compute_embedding_space_statistics import (
     ComputeEmbeddingSpaceStatisticsOperation,
 )
@@ -468,6 +465,8 @@ _REPRESENTATION: tuple[_Row, ...] = (
     (LoadObservationStoreOperation, _WORLD_MODEL_JOB),
     (presence_check.CheckPresenceAgainstWindowTruthOperation, _PRESENCE_READING),
     (presence_counts.MeasureKnowledgeTransitionsOperation, _COUNTS_READING),
+    # The observation model's attribution of the same transitions (addendum section 6).
+    (presence_attribution.AttributeKnowledgeTransitionsOperation, _COUNTS_READING),
 )
 
 #: The nearest-neighbour predictions' coordinator, batch and write.

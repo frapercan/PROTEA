@@ -86,6 +86,8 @@ ENTRY_POINTS = {
     "protea.core.ontology_history.build": frozenset({"pyarrow"}),
     # So are the protein facts store, its flat-file passes and its instance views.
     "protea.core.protein_facts.build": frozenset({"pyarrow"}),
+    # The observation attribution of every instance of a presence store runs on a CPU node.
+    "protea.core.observation_model.build": frozenset({"pyarrow"}),
 }
 
 
@@ -128,6 +130,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/compare_prefix_invariance.sh",
         "deploy/cluster/ontology_history.sh",
         "deploy/cluster/protein_facts.sh",
+        "deploy/cluster/observation_model.sh",
         "deploy/cluster/uniref50_extract.sh",
         "deploy/cluster/uniref50_prepare.sh",
         # Sourced by the jobs that stream a UniRef archive or the lines extracted from it.

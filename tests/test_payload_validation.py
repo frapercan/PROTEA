@@ -66,6 +66,9 @@ from protea.core.operations.apply_world_model import ApplyWorldModelPayload
 from protea.core.operations.archive_ontology_snapshot import (
     ArchiveOntologySnapshotPayload,
 )
+from protea.core.operations.attribute_knowledge_transitions import (
+    AttributeKnowledgeTransitionsPayload,
+)
 from protea.core.operations.audit_evaluation_frames import (
     AuditEvaluationFramesPayload,
 )
@@ -1066,6 +1069,16 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
         MeasureKnowledgeTransitionsPayload,
         {"knowledge_presence_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf", "cut_release": 0},
         ("cut_release",),
+    ),
+    # and attributed to the world or the instrument with an ontology history store's folder.
+    (
+        "attribute_knowledge_transitions",
+        AttributeKnowledgeTransitionsPayload,
+        {
+            "knowledge_presence_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "ontology_history_uri": "/srv/ontology-history/211",
+        },
+        ("ontology_history_uri",),
     ),
     # The annotation world model's weights are named by their record's lowercase sha256,
     (

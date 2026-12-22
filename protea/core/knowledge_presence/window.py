@@ -27,9 +27,9 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any, Final
 
-from protea.core import own_graph_frame
+from protea.core import _own_graph_truth as own_graph_frame
 from protea.core._end_ontology import EndOntology
-from protea.core.evaluation import EvaluationData
+from protea.core._evaluation_delta import EvaluationData
 from protea.core.knowledge_presence.keys import evidence_group
 from protea.core.knowledge_presence.store import Slice, Store, present, read_slice, secondaries_of
 

@@ -45,11 +45,9 @@ from __future__ import annotations
 
 import functools
 import math
-import multiprocessing
 import os
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ProcessPoolExecutor
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
 
@@ -59,13 +57,17 @@ import pyarrow.parquet as pq
 
 from protea.core._end_ontology import EndOntology
 from protea.core.knowledge_presence._process_budget import (
-    memory_headroom,
     own_peak_bytes,
-    sized_processes,
-    usable_cores,
 )
 from protea.core.knowledge_presence.events import TIER, SliceView, Transition, transition
 from protea.core.knowledge_presence.observation import MEMBER_RULES, TRUTH_ONLY
+from protea.core.knowledge_presence.sized_work import (
+    PROBE_PIECES,
+    Report,
+    SizedWork,
+    Sizing,
+    SliceProgress,
+)
 from protea.core.knowledge_presence.states import Graph
 from protea.core.knowledge_presence.store import Store, read_slice
 
@@ -248,7 +250,7 @@ def _count_slice(
 _PROCESS: dict[str, Any] = {}
 #: The heaviest slices (by keys read) the first process counts alone before the others
 #: start: its peak over them sizes how many run side by side.
-PROBE_SLICES: Final[int] = 2
+PROBE_SLICES: Final[int] = PROBE_PIECES
 
 
 def _start_process(store: Store, axis: EndOntology, last: int, threads: int) -> None:
@@ -297,103 +299,6 @@ def processes_from_env() -> int | None:
     return int(raw)
 
 
-@dataclass(frozen=True)
-class Sizing:
-    """How many processes counted the slices, and what sized them when it was measured."""
-
-    processes: int
-    probe_slices: tuple[int, ...] = ()
-    probe_peak_bytes: int | None = None
-    headroom_bytes: int | None = None
-    cores: int | None = None
-
-
-#: Told after each slice: the slices counted, the slices, and the largest peak a counting
-#: process has reported so far (None in one process).
-SliceProgress = Callable[[int, int, int | None], None]
-
-
-@dataclass(frozen=True)
-class Report:
-    """Who is told how the counts go: the sizing once, then each slice."""
-
-    on_sized: Callable[[Sizing], None] | None = None
-    on_slice: SliceProgress | None = None
-
-
-@dataclass
-class _Counting:
-    """One count's slices, the tally they add to, and who is told."""
-
-    store: Store
-    axis: EndOntology
-    last: int
-    pieces: list[list[str]]
-    report: Report
-    tally: Tally = field(default_factory=Tally)
-    done: int = 0
-    largest: int | None = None
-
-    def sized(self, sizing: Sizing) -> Sizing:
-        if self.report.on_sized is not None:
-            self.report.on_sized(sizing)
-        return sizing
-
-    def counted(self, part: Tally, peak: int | None) -> None:
-        self.tally.add_tally(part)
-        self.done += 1
-        if peak is not None:
-            self.largest = peak if self.largest is None else max(self.largest, peak)
-        if self.report.on_slice is not None:
-            self.report.on_slice(self.done, len(self.pieces), self.largest)
-
-    def in_this_process(self, indices: Sequence[int]) -> Tally:
-        if indices:
-            graph, links = Graph(self.axis), secondary_links(self.store)
-            for i in indices:
-                part = _count_slice(self.store, graph, links, self.pieces[i], self.last)
-                self.counted(part, None)
-        return self.tally
-
-    def pool(self, workers: int, cores: int) -> ProcessPoolExecutor:
-        # Spawned, not forked: the job's worker holds threads and connections a fork copies.
-        start = (self.store, self.axis, self.last, max(1, cores // workers))
-        return ProcessPoolExecutor(
-            workers, multiprocessing.get_context("spawn"), _start_process, start
-        )
-
-    def probe(self, candidates: Sequence[str], slice_size: int, cores: int) -> Sizing:
-        """The heaviest slices counted in one process alone, and the processes its peak
-        over them sizes for the rest."""
-        weights = slice_weights(self.store, candidates, slice_size)
-        heaviest = sorted(range(len(self.pieces)), key=lambda i: (-weights[i], i))
-        heaviest = heaviest[:PROBE_SLICES]
-        peak = 0
-        with self.pool(1, cores) as alone:
-            # One process, so the heaviest slices run one after the other in it.
-            for index in heaviest:
-                part, peak = alone.submit(_process_slice, self.pieces[index]).result()
-                self.counted(part, peak)
-        headroom, rest = memory_headroom(), len(self.pieces) - len(heaviest)
-        used = sized_processes(peak, rest, headroom, cores)
-        return Sizing(used, tuple(heaviest), peak, headroom, cores)
-
-    def in_processes(self, processes: int | None, candidates: Sequence[str], size: int) -> Tally:
-        cores = usable_cores()
-        if processes is None:
-            sizing = self.sized(self.probe(candidates, size, cores))
-        else:
-            sizing = self.sized(Sizing(processes=processes))
-        probed = set(sizing.probe_slices)
-        rest = [i for i in range(len(self.pieces)) if i not in probed]
-        if sizing.processes == 1 or not rest:
-            return self.in_this_process(rest)
-        with self.pool(sizing.processes, cores) as pool:
-            for part, peak in pool.map(_process_slice, [self.pieces[i] for i in rest]):
-                self.counted(part, peak)
-        return self.tally
-
-
 def count_steps(
     store: Store,
     axis: EndOntology,
@@ -411,16 +316,27 @@ def count_steps(
     cores give how many count the rest. ``report`` is told how they were sized, then the
     progress after each slice.
     """
-    if processes is not None and processes < 1:
-        raise ValueError(f"processes={processes}: one or more, or None to size them")
     last = store.ordinal(cut) if cut is not None else len(store.snapshots) - 1
     candidates = ever_at_risk(store, last)
     pieces = [candidates[s : s + slice_size] for s in range(0, len(candidates), slice_size)]
-    counting = _Counting(store, axis, last, pieces, report or Report())
-    if processes == 1 or len(pieces) <= 1:
-        counting.sized(Sizing(processes=1))
-        return counting.in_this_process(range(len(pieces)))
-    return counting.in_processes(processes, candidates, slice_size)
+    tally = Tally()
+
+    def local(indices: Sequence[int]) -> Iterator[Tally]:
+        graph, links = Graph(axis), secondary_links(store)
+        for i in indices:
+            yield _count_slice(store, graph, links, pieces[i], last)
+
+    work = SizedWork(
+        pieces,
+        _start_process,
+        lambda threads: (store, axis, last, threads),
+        _process_slice,
+        local,
+        tally.add_tally,
+        report or Report(),
+    )
+    work.run(processes, lambda: slice_weights(store, candidates, slice_size))
+    return tally
 
 
 def counts_rows(tally: Tally) -> list[dict[str, Any]]:
