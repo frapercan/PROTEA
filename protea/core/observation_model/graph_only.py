@@ -316,16 +316,27 @@ def _own_step(state: _OwnProcess, ordinal: int) -> AttributionTally:
     return tally
 
 
-def own_axis(
-    store: Store,
-    ontology: OntologySteps,
-    instance: Instance,
-    tally: AttributionTally,
-    processes: int | None = 1,
-    slice_size: int = SLICE_SIZE,
-    report: Report | None = None,
-) -> None:
-    """Every own-axis step of the instance whose GO releases differ, added to ``tally``."""
+@dataclass(frozen=True)
+class OwnAxisRequest:
+    """One instance's own-axis pass: the store, the ontology history store its steps are read
+    against, the instance, the tally its gains are added to, and the processes (1: this one;
+    a number: that many; None: sized from a probe)."""
+
+    store: Store
+    ontology: OntologySteps
+    instance: Instance
+    tally: AttributionTally
+    processes: int | None = 1
+    slice_size: int = SLICE_SIZE
+
+
+def own_axis(request: OwnAxisRequest, report: Report | None = None) -> None:
+    """Every own-axis step of the instance whose GO releases differ, added to the request's
+    tally; ``report`` is told how the processes were sized, then each step."""
+    store = request.store
+    ontology = request.ontology
+    instance = request.instance
+    slice_size = request.slice_size
     runs = member_runs(store, instance.last)
     axis = OwnAxis(store, ontology)
     steps = [o for o in range(instance.last) if len(set(axis.go_pair(o))) == 2]
@@ -345,14 +356,15 @@ def own_axis(
         ),
         functools.partial(run_piece, _own_step),
         local,
-        tally.add_tally,
+        request.tally.add_tally,
         report or Report(),
     )
-    work.run(processes, lambda: [len(at_risk_at(runs, o)) for o in steps])
+    work.run(request.processes, lambda: [len(at_risk_at(runs, o)) for o in steps])
 
 
 __all__ = [
     "OwnAxis",
+    "OwnAxisRequest",
     "TruthViews",
     "at_risk_at",
     "counted_gain",

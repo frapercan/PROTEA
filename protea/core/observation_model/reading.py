@@ -21,7 +21,7 @@ from typing import Any, Final
 
 from protea.core.knowledge_presence.sized_work import Report
 from protea.core.observation_model.attribute import Request, attribute_instance
-from protea.core.observation_model.graph_only import own_axis
+from protea.core.observation_model.graph_only import OwnAxisRequest, own_axis
 from protea.core.observation_model.instruments import (
     StateSources,
     census_history,
@@ -96,7 +96,10 @@ def observe(request: Request, *, own: bool = True, report: Report | None = None)
     store, ontology = request.store, request.ontology
     own_read = own and ontology is not None
     if own_read and ontology is not None:
-        own_axis(store, ontology, instance, tally, request.processes, request.slice_size, report)
+        own_axis(
+            OwnAxisRequest(store, ontology, instance, tally, request.processes, request.slice_size),
+            report,
+        )
     named = instance_blocks(tally)
     census = census_history(store, instance.last)
     counts = counts_rows(tally, instance.cut, named)
