@@ -22,6 +22,19 @@ the same release:
   with/from item of the GAF's IBA rows outside UniProtKB and PANTHER, and whether a GPI row
   or cross-reference names it.
 
+Each file is read in the layout its own header names, read before the GAF so that a file
+the census cannot read is refused at once. The GPI layout follows ``!gpi-version``: GPI 1.1
+writes nine columns from DB_Object_ID, with no DB column (its ``!namespace`` header names the
+database), DB_Xref(s) in column 8 and properties in column 9; GPI 1.2 writes ten, DB first,
+DB_Xref(s) in column 9 and properties in column 10. GPAD is read as GPAD 1.1's twelve
+columns, DB first, from ``!gpa-version: 1.1``. Any other version, or a file without its
+version header, is refused (``CensusRefused``; the command prints ``REFUSED: <reason>`` and
+exits 2).
+
+Memory is bounded by the distinct keys of the census tables, never by proteins: no table is
+keyed by an accession, and the only ids kept are the model-organism ids of the GAF's IBA rows,
+beside the per-joint-key digests and the reading caches, each capped at 2^20 values.
+
 Nothing is read into a store. The files are read with Python's gzip; pyarrow writes the
 counts. ``gpad_census.parquet`` holds (table, key_1..key_4, rows); ``gpad_census.json`` the
 totals, the digests (whole files and per joint key) and each input's sha256.
@@ -33,10 +46,10 @@ import argparse
 import gzip
 import json
 import sys
-from collections import Counter
-from collections.abc import Iterable, Iterator, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple, TextIO
 
 from protea.core.cut_photo.companion_records import file_sha256
 from protea.core.cut_photo.companion_tables import (
@@ -53,23 +66,98 @@ from protea.core.cut_photo.formats import reference_class
 NOT_MODEL_ORGANISM = frozenset({"UniProtKB", "PANTHER", ""})
 
 
+class CensusRefused(ValueError):
+    """A GPAD or GPI file whose format version the census does not read."""
+
+
+class GpiLayout(NamedTuple):
+    """The columns (counted from 0) a GPI version writes the census's fields in."""
+
+    columns: int
+    #: The DB column; ``None`` where the ``!namespace`` header names the database.
+    database: int | None
+    object_id: int
+    object_type: int
+    cross_references: int
+
+
+#: The GPI layouts by ``!gpi-version``, as GO's GPI 1.2 specification and GOA's own GPI 1.1
+#: header describe them.
+GPI_LAYOUTS: dict[str, GpiLayout] = {
+    "1.1": GpiLayout(columns=9, database=None, object_id=0, object_type=4, cross_references=7),
+    "1.2": GpiLayout(columns=10, database=0, object_id=1, object_type=5, cross_references=8),
+}
+#: The GPAD versions read, by ``!gpa-version``: GPAD 1.1's twelve columns. A version whose
+#: layout has not been checked against a file's head (1.0, 1.2; GPAD 2.0 writes
+#: ``!gpad-version``) is refused.
+GPAD_VERSIONS = frozenset({"1.1"})
+
+
+def _open(path: Path) -> TextIO:
+    return gzip.open(path, "rt", encoding="utf-8", errors="replace", newline="\n")
+
+
+def _header_line(line: str, header: dict[str, str]) -> None:
+    key, colon, value = line[1:].partition(":")
+    if colon and key.strip() and " " not in key.strip():
+        header.setdefault(key.strip().lower(), value.strip())
+
+
+def read_header(path: Path) -> dict[str, str]:
+    """The ``!key: value`` lines of a gzipped file before its first data line."""
+    header: dict[str, str] = {}
+    with _open(path) as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            if not line.startswith("!"):
+                break
+            _header_line(line, header)
+    return header
+
+
 def _lines(path: Path, header: dict[str, str]) -> Iterator[list[str]]:
     """The tab-split data lines of a gzipped file; ``!key: value`` headers into ``header``."""
-    with gzip.open(path, "rt", encoding="utf-8", errors="replace", newline="\n") as handle:
+    with _open(path) as handle:
         for line in handle:
             if line.startswith("!"):
-                key, colon, value = line[1:].partition(":")
-                if colon and key.strip() and " " not in key.strip():
-                    header.setdefault(key.strip().lower(), value.strip())
+                _header_line(line, header)
                 continue
             text = line.rstrip("\n")
             if text:
                 yield text.split("\t")
 
 
+def _version(header: dict[str, str], key: str, read: Collection[str], path: Path) -> str:
+    versions = ", ".join(sorted(read))
+    version = header.get(key)
+    if version is None:
+        raise CensusRefused(
+            f"{path.name} has no !{key} header; the census reads {key} {versions} "
+            "and takes the file's layout from that header"
+        )
+    if version not in read:
+        raise CensusRefused(f"{path.name} is {key} {version}; the census reads {versions} only")
+    return version
+
+
+def gpi_layout(header: dict[str, str], path: Path) -> tuple[GpiLayout, str]:
+    """The layout a GPI header names, and the database a GPI 1.1 file names in its header."""
+    layout = GPI_LAYOUTS[_version(header, "gpi-version", GPI_LAYOUTS, path)]
+    namespace = header.get("namespace", "")
+    if layout.database is None and not namespace:
+        raise CensusRefused(
+            f"{path.name} is gpi-version {header['gpi-version']} with no !namespace header, "
+            "the only place that version names its database"
+        )
+    return layout, namespace
+
+
 class _Census:
     def __init__(self) -> None:
-        self.tables: dict[str, Counter[tuple[str, ...]]] = {}
+        #: One Counter per table, made once: a Counter built on every count cost about a
+        #: third of the GPAD pass's own time per row (decompression aside).
+        self.tables: defaultdict[str, Counter[tuple[str, ...]]] = defaultdict(Counter)
         self.totals: Counter[str] = Counter()
         self.headers: dict[str, dict[str, str]] = {"gaf": {}, "gpad": {}, "gpi": {}}
         self.digests = {"gaf": IdentityDigest(), "gpad": IdentityDigest()}
@@ -80,7 +168,7 @@ class _Census:
         self.found_ids: set[str] = set()
 
     def count(self, table: str, *key: str) -> None:
-        self.tables.setdefault(table, Counter())[key] += 1
+        self.tables[table][key] += 1
 
     def digest(self, kind: str, key: tuple[str, ...], identity: tuple[str, ...]) -> None:
         self.digests[kind].add(identity)
@@ -154,15 +242,18 @@ class _Census:
                 "gpad_eco_by_go_evidence_property", cols[5], properties.get("go_evidence", "")
             )
 
-    def gpi(self, rows: Iterable[list[str]]) -> None:
+    def gpi(self, rows: Iterable[list[str]], layout: GpiLayout, namespace: str) -> None:
+        """Rows by database and object type, cross-reference prefixes, and which IBA
+        model-organism ids a row names; nothing is kept per protein."""
         for cols in rows:
-            cols += [""] * (10 - len(cols))
+            cols += [""] * (layout.columns - len(cols))
             self.totals["gpi_rows"] += 1
-            self.count("gpi_database_by_object_type", cols[0], cols[5])
-            xrefs = [x for x in cols[8].split("|") if x]
+            database = namespace if layout.database is None else cols[layout.database]
+            self.count("gpi_database_by_object_type", database, cols[layout.object_type])
+            xrefs = [x for x in cols[layout.cross_references].split("|") if x]
             for prefix in sorted({x.split(":", 1)[0] for x in xrefs}) or [""]:
                 self.count("gpi_cross_reference_prefixes", prefix)
-            for name in (f"{cols[0]}:{cols[1]}", *xrefs):
+            for name in (f"{database}:{cols[layout.object_id]}", *xrefs):
                 if name in self.model_ids:
                     self.found_ids.add(name)
 
@@ -175,11 +266,18 @@ class _Census:
 def gpad_census(
     gaf: Path, gpad: Path, gpi: Path, *, release: int, out: Path, revision: str
 ) -> dict[str, Any]:
-    """Count the three files of ``release`` and write the census beside its photo."""
+    """Count the three files of ``release`` and write the census beside its photo.
+
+    Raises ``CensusRefused``, before the GAF is read, for a GPAD or GPI file of a version the
+    census does not read or without its version header.
+    """
     census = _Census()
+    census.headers["gpad"], census.headers["gpi"] = read_header(gpad), read_header(gpi)
+    _version(census.headers["gpad"], "gpa-version", GPAD_VERSIONS, gpad)
+    layout, namespace = gpi_layout(census.headers["gpi"], gpi)
     census.gaf(_lines(gaf, census.headers["gaf"]))
     census.gpad(_lines(gpad, census.headers["gpad"]))
-    census.gpi(_lines(gpi, census.headers["gpi"]))
+    census.gpi(_lines(gpi, census.headers["gpi"]), layout, namespace)
     census.model_organism_table()
     out.mkdir(parents=True, exist_ok=True)
     table_path = out / "gpad_census.parquet"
@@ -222,9 +320,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--release", required=True, type=int)
     parser.add_argument("--revision", default="")
     args = parser.parse_args(argv)
-    record = gpad_census(
-        args.gaf, args.gpad, args.gpi, release=args.release, out=args.out, revision=args.revision
-    )
+    try:
+        record = gpad_census(
+            args.gaf,
+            args.gpad,
+            args.gpi,
+            release=args.release,
+            out=args.out,
+            revision=args.revision,
+        )
+    except CensusRefused as exc:
+        print(f"REFUSED: {exc}")
+        return 2
     print(
         json.dumps(
             {

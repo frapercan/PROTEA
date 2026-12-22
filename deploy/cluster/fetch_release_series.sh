@@ -9,6 +9,7 @@
 # the GO files declared beside it (go_history_files.tsv, history_sources.py check). The
 # script first reads mmlsquota (bytes and files), logs the reading and the projected peak of
 # the stream, and sets the window: the most raw GAFs in flight at once, at most WINDOW_MAX
+# when one is given and otherwise the largest the quota allows,
 # and never above six, whose peak keeps the account at or below 90 % of its soft quota
 # (release_quota.py). It refuses when not even one fits.
 #
@@ -62,16 +63,23 @@
 #   fetch_release_series.sh PYTHON CODE_DIR LIST MARK SRC_DIR OUT_ROOT [WINDOW_MAX]
 # Environment, with its defaults: SERIES_FILESET=fscratch, SERIES_POLL_SECONDS=60,
 # SERIES_IDLE_SECONDS=21600 (six hours).
+# SERIES_OVER_SOFT_QUOTA, when it holds a reason, declares that the account sits above
+# its soft quota for files this run does not own: the files of the peak are then measured
+# against 90 % of the hard limit, their bytes against the soft quota's share as always,
+# and only while the grace above the soft quota still outlasts the run. The declaration
+# and its reason are logged.
 set -euo pipefail
 PY=${1:?python}; CODE=${2:?code dir}; LIST_NAME=${3:?release list}; MARK=${4:?mark}
-SRC=${5:?source dir}; OUT_ROOT=${6:?out root}; WINDOW_MAX=${7:-6}
+SRC=${5:?source dir}; OUT_ROOT=${6:?out root}; WINDOW_MAX=${7:-}
 FILESET=${SERIES_FILESET:-fscratch}; POLL=${SERIES_POLL_SECONDS:-60}
 IDLE=${SERIES_IDLE_SECONDS:-21600}
 export PYTHONPATH=$CODE FETCH_PYTHON=$PY
 log() { echo "$(date -Is) $*"; }
 logged() { local line; while IFS= read -r line; do log "$line"; done <<< "$1"; }
 [[ "$MARK" =~ ^[0-9]+$ ]] && [ "$MARK" -le 227 ] || { log "REFUSED: the mark $MARK is after the mark 227"; exit 2; }
-[[ "$WINDOW_MAX" =~ ^[1-6]$ ]] || { log "REFUSED: WINDOW_MAX is 1 to 6, not $WINDOW_MAX"; exit 2; }
+# Left out, the window is the largest the quota allows, which the preflight works out.
+[ -z "$WINDOW_MAX" ] || [[ "$WINDOW_MAX" =~ ^[1-9][0-9]?$ ]] \
+  || { log "REFUSED: WINDOW_MAX is a count of releases, not $WINDOW_MAX"; exit 2; }
 LIST=$CODE/deploy/cluster/release_lists/$LIST_NAME
 GO_FILES=$(dirname "$LIST")/go_history_files.tsv
 FETCH=$CODE/deploy/cluster/fetch_source.sh
@@ -93,7 +101,7 @@ quota_now() { mmlsquota > "$QUOTA" 2>&1; }
 quota_now || { log "REFUSED: mmlsquota cannot be read: $(tail -1 "$QUOTA")"; exit 2; }
 set +e
 preflight=$(series preflight --list "$LIST" --mark "$MARK" --quota "$QUOTA" --fileset "$FILESET" \
-  --out-root "$OUT_ROOT" --window-max "$WINDOW_MAX"); rc=$?
+  --out-root "$OUT_ROOT" ${WINDOW_MAX:+--window-max "$WINDOW_MAX"}); rc=$?
 set -e
 logged "$preflight"
 [ "$rc" -eq 0 ] || exit "$rc"
@@ -196,11 +204,12 @@ reconcile() {  # delete what verified photos and companions no longer need; note
     [ -e "$archive" ] || continue
     needed=
     for j in "${!RELEASE[@]}"; do
-      [ "$(archive_path "$j")" = "$archive" ] && ! done_ok "$j" && { needed=1; break; }
+      [ "$(archive_path "$j")" = "$archive" ] && ! run_done "$j" && { needed=1; break; }
     done
     [ -n "$needed" ] && continue
     sha=$(sha256sum "$archive" | cut -d' ' -f1)
-    log "DELETING $archive sha256 $sha: no release left in the list pairs with it"
+    log "DELETING $archive sha256 $sha: every release that pairs with it has its photo" \
+      "and this list's companion verified"
     rm -f "$archive"; log "DELETED $archive sha256 $sha"; LAST_MOVE=$(date +%s)
   done
 }

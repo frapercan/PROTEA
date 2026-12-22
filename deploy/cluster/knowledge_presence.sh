@@ -16,15 +16,19 @@
 # hash, so the files keep one order whatever the count); spill disk grows by the with/from
 # and the companions' rows.
 #
-# A list of format 2 also names the instance's two history stores (ADR-D75, the addendum's
-# section 4.4): "ontology_history" and "protein_facts", the absolute folders of a complete
-# ontology history store and a complete protein facts store, each named by its manifest
-# sha256. Every snapshot is then placed in both and each link verified (its GO release's
-# truth-view file is the snapshot's obo file; its UniProt release and archive are the
-# snapshot's), its ordinals and its GO release's go.obo sha256 go to snapshots.parquet, and
-# the manifest and the build id name both stores. A list that names neither builds an
-# unlinked store, which the loader declares as unlinked: a job whose store must be linked
-# (store 211 version 2) checks both keys in its preflight.
+# A list of format 2 also names the instance's history stores under one key (ADR-D75, the
+# addendum's section 4.4): "history_stores", a mapping of axis name to the absolute folder of
+# a complete store, each folder named by its manifest sha256. The two axes this revision
+# places a snapshot on are "ontology_history" and "protein_facts"; an axis it does not know
+# refuses the build. Every snapshot is then placed on every named axis and each place
+# verified (its GO release's truth-view file is the snapshot's obo file; its UniProt release
+# and archive are the snapshot's), one row per snapshot and axis goes to
+# snapshot_axes.parquet, and the manifest and the build id name every store with the count
+# it places per axis. A list that names none builds an unlinked store, whose
+# snapshot_axes.parquet has no rows and which the loader declares as unlinked. A job whose
+# store must be linked (store 211 version 2) is submitted by submit_presence_store.sh,
+# which reads the list it wrote back and refuses unless it names both axes; this script
+# builds whatever its list declares and does not check that.
 #
 # VIEW_MARKS (none, or marks like 160,177,194) builds, after a complete store, the store of
 # each mark from the same list under OUT/instance-views/<job>/ and compares the store's view

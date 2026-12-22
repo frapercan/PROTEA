@@ -16,14 +16,20 @@ photo, its GAF by URL and sha256, the photo it was built from by the sha256 of i
 manifest, its paired GO release and obo file, its paired UniProt release and archive, the
 two pairing gaps in days, its secondary-accession and protein-existence files when the
 series wrapper wrote them, and the rows and keys it holds. A snapshot of a store of format 2
-also names its photo companion and any-row record by sha256 and, when its store is linked
-to the ontology history and protein facts stores (ADR-D75), its go.obo by sha256 and its
-ordinals in both. A snapshot of kind ``photo`` is
+also names its photo companion and any-row record by sha256. A snapshot of kind ``photo`` is
 one of the loaded photos and names it (``cut_photo_id``); every other snapshot names none:
 no annotation row and no ontology is loaded for an intermediate snapshot, whose obo file is
 named by its sha256 only.
 
-Both are written only by ``load_knowledge_presence``, append-only: a store is never
+``knowledge_presence_snapshot_axis`` holds where a snapshot sits on a history axis
+(ADR-D75): one row per snapshot and axis, naming the axis, the snapshot's ordinal in that
+axis's store and the digest the store placed it by, which is the GO release's obo file for
+the ontology history axis and the UniProt archive for the protein facts axis. A snapshot
+placed on no axis has no row here, and a snapshot of a store the list left unlinked has
+none at all. Only a store of format 2 is placed, which the loader holds to; the table
+cannot say so by itself, because a check reads one row and the format is the snapshot's.
+
+All three are written only by ``load_knowledge_presence``, append-only: a store is never
 rewritten, and a rebuild is another store.
 """
 
@@ -39,6 +45,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Integer,
     SmallInteger,
     String,
@@ -109,16 +116,11 @@ SNAPSHOT_SIDES_CHECK = (
     "AND (companion_sha256 IS NULL OR length(companion_sha256) = 64) "
     "AND (gaf_presence_sha256 IS NULL OR length(gaf_presence_sha256) = 64)"
 )
-#: A snapshot of a store linked to the ontology history and protein facts stores names its
-#: GO release's go.obo and its ordinals in both, all three or none, in a store of format 2.
-SNAPSHOT_HISTORY_CHECK = (
-    "(go_ordinal IS NULL) = (go_obo_sha256 IS NULL) "
-    "AND (go_ordinal IS NULL) = (uniprot_ordinal IS NULL) "
-    "AND (go_ordinal IS NULL OR format = 2) "
-    "AND (go_obo_sha256 IS NULL OR length(go_obo_sha256) = 64) "
-    f"AND (go_ordinal IS NULL OR (go_ordinal >= 0 AND go_ordinal < {MAX_SNAPSHOTS} "
-    f"AND uniprot_ordinal >= 0 AND uniprot_ordinal < {MAX_SNAPSHOTS}))"
-)
+#: One place of one snapshot on one history axis. The ordinal is a position in the store of
+#: that axis, not in this one, so nothing here bounds it by this store's snapshot count: what
+#: bounds it is the declared store's own records, which the loader checks the place against
+#: before any row is written.
+SNAPSHOT_AXIS_CHECK = "axis_ordinal >= 0 AND length(placed_by_sha256) = 64"
 #: A store links both history stores or neither.
 SET_HISTORY_CHECK = "(ontology_history_set_id IS NULL) = (protein_facts_set_id IS NULL)"
 
@@ -206,7 +208,6 @@ class KnowledgePresenceSnapshot(Base):
         CheckConstraint(SNAPSHOT_COUNTS_CHECK, name="ck_knowledge_presence_snapshot_counts"),
         CheckConstraint(SNAPSHOT_PHOTO_CHECK, name="ck_knowledge_presence_snapshot_photo"),
         CheckConstraint(SNAPSHOT_SIDES_CHECK, name="ck_knowledge_presence_snapshot_sides"),
-        CheckConstraint(SNAPSHOT_HISTORY_CHECK, name="ck_knowledge_presence_snapshot_history"),
     )
 
     set_id: Mapped[uuid.UUID] = mapped_column(
@@ -247,9 +248,43 @@ class KnowledgePresenceSnapshot(Base):
     format: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("1"))
     companion_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     gaf_presence_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    #: The go.obo of its paired GO release (``obo_sha256`` is the truth view's file, go-basic
-    #: where the folder holds one), and its ordinals in the ontology history store (the GO
-    #: axis) and the protein facts store (the UniProt axis) its set names.
-    go_obo_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    go_ordinal: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
-    uniprot_ordinal: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+
+
+class KnowledgePresenceSnapshotAxis(Base):
+    """Where one snapshot sits on one history axis its store's list declared.
+
+    One row per snapshot and axis, never a column per axis: this table, the store's files
+    and the views that compare them take a further dated signal without changing shape
+    (:mod:`protea.core.knowledge_presence.history_links`), though the code that reads an
+    axis still names it, and ``knowledge_presence_set`` still names the declared store it
+    links to in a column of its own. An axis that places only part of an instance is
+    sayable here, which the three columns this table replaces could not say, because a
+    check tied them null together.
+
+    Only a snapshot of a store of format 2 is placed. A check here cannot say so, because
+    it reads one row of this table and the format is the snapshot's; the loader is what
+    holds to it, writing a place only for a store whose manifest declares format 2.
+    """
+
+    __tablename__ = "knowledge_presence_snapshot_axis"
+    implements_concepts: ClassVar[tuple[str, ...]] = ("knowledge_snapshot",)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["set_id", "ordinal"],
+            ["knowledge_presence_snapshot.set_id", "knowledge_presence_snapshot.ordinal"],
+            ondelete="CASCADE",
+            name="fk_knowledge_presence_snapshot_axis_snapshot",
+        ),
+        CheckConstraint(SNAPSHOT_AXIS_CHECK, name="ck_knowledge_presence_snapshot_axis"),
+    )
+
+    set_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    #: The snapshot's own ordinal in its store, which with the set names the snapshot.
+    ordinal: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    #: The axis name, which is the key its store is declared and named under.
+    axis: Mapped[str] = mapped_column(String(32), primary_key=True)
+    #: The snapshot's ordinal on that axis, and the sha256 of the file or archive that puts
+    #: it there: the go.obo of its paired GO release on the ontology history axis, the
+    #: paired UniProt archive on the protein facts axis.
+    axis_ordinal: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    placed_by_sha256: Mapped[str] = mapped_column(String(64), nullable=False)

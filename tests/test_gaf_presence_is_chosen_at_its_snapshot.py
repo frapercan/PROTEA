@@ -79,7 +79,7 @@ def test_the_set_holds_earlier_members_and_the_paired_swissprot_only(tmp_path: P
     chosen = presence_set(lattice, 211, 142, root, {})
     assert isinstance(chosen, PresenceSet)
     assert chosen.name == "lattice"
-    assert chosen.accessions == {
+    assert set(chosen.declared) == {
         "Q00125",
         "Q00136",
         "P11111",
@@ -88,7 +88,7 @@ def test_the_set_holds_earlier_members_and_the_paired_swissprot_only(tmp_path: P
         "P44444",
     }
     # A0A001 holds rows at 142 but is admitted by no snapshot at or before it: no row.
-    assert "A0A001" not in chosen.accessions
+    assert "A0A001" not in chosen.declared
 
 
 def test_an_accession_first_admitted_later_has_no_row_before_it(tmp_path: Path) -> None:
@@ -117,7 +117,7 @@ def test_a_failed_earlier_snapshot_adds_no_member(tmp_path: Path) -> None:
     write_ended(root / "125", "failed")
     chosen = presence_set(lattice, 211, 142, root, {})
     assert isinstance(chosen, PresenceSet)
-    assert "Q00125" not in chosen.accessions
+    assert "Q00125" not in chosen.declared
     assert chosen.sources["members_sha256"]["125"] == "skipped: failed"
 
 
@@ -167,7 +167,7 @@ def test_a_loaded_photo_is_read_from_its_own_folder(tmp_path: Path) -> None:
     _members(elsewhere, ["Q99125"])
     chosen = presence_set(lattice, 211, 142, root, {125: elsewhere})
     assert isinstance(chosen, PresenceSet)
-    assert "Q99125" in chosen.accessions and "Q00125" not in chosen.accessions
+    assert "Q99125" in chosen.declared and "Q00125" not in chosen.declared
 
 
 def test_each_declared_list_writes_its_own_file(tmp_path: Path) -> None:
@@ -279,12 +279,16 @@ def test_the_checks_exit_0_only_for_the_answer_that_lets_the_gaf_go(tmp_path: Pa
         assert broken.returncode not in (0, KEEP_EXIT) and not broken.stdout
 
 
-def _store_list(tmp_path: Path, *, plant: bool = False) -> Path:
+def _store_list(tmp_path: Path, *, declared_by: int | None = None) -> Path:
+    """The scenario's list; ``declared_by`` plants R66666 in the set of 160 as declared by
+    that release, which is only admitted as a member at 183."""
     from tests.helpers.presence_companions import CompanionExtras, with_companions
     from tests.helpers.presence_photos import scenario_specs, write_snapshot_list
 
     specs = scenario_specs()
-    planted = {160: CompanionExtras(planted=["R66666"])} if plant else {}
+    planted = (
+        {160: CompanionExtras(planted={"R66666": declared_by})} if declared_by is not None else {}
+    )
     return with_companions(write_snapshot_list(tmp_path, 194, specs), specs, planted)
 
 
@@ -303,11 +307,39 @@ def test_a_store_holds_no_any_row_bit_before_an_accession_is_chosen(tmp_path: Pa
 
 
 def test_a_store_refuses_a_set_chosen_after_its_snapshot(tmp_path: Path) -> None:
+    """A set file of 160 that names a release after it is not the set file of 160."""
     from tests.helpers.presence_photos import build_from
 
-    _, manifest = build_from(tmp_path, _store_list(tmp_path, plant=True))
+    _, manifest = build_from(tmp_path, _store_list(tmp_path, declared_by=183))
     assert manifest["status"] == "refused"
     assert manifest["refusals"]["gaf_presence_chosen_after_its_snapshot"] == {"160": 1}
+    assert manifest["refusals"]["gaf_presence_without_its_member_row"] == {}
+
+
+def test_a_store_refuses_a_set_its_own_members_cannot_account_for(tmp_path: Path) -> None:
+    """160 declares the accession itself, so the store's own members must name it by 160."""
+    from tests.helpers.presence_photos import build_from
+
+    _, manifest = build_from(tmp_path, _store_list(tmp_path, declared_by=160))
+    assert manifest["status"] == "refused"
+    assert manifest["refusals"]["gaf_presence_without_its_member_row"] == {"160": 1}
+    assert manifest["refusals"]["gaf_presence_chosen_after_its_snapshot"] == {}
+
+
+def test_a_store_records_a_set_a_release_it_does_not_hold_declared(tmp_path: Path) -> None:
+    """The back extension: a release the store does not hold declared the accession, which
+    the store counts, release by release, and does not refuse."""
+    from tests.helpers.presence_photos import build_from
+
+    _, manifest = build_from(tmp_path, _store_list(tmp_path, declared_by=142))
+    assert manifest["status"] == "complete"
+    assert manifest["refusals"]["gaf_presence_chosen_after_its_snapshot"] == {}
+    assert manifest["refusals"]["gaf_presence_without_its_member_row"] == {}
+    counted = {
+        s["release"]: s["sides"]["set_declared_by_a_release_not_held"]
+        for s in manifest["snapshots"]
+    }
+    assert counted == {160: 1, 172: 0, 183: 0, 194: 0}
 
 
 def test_a_store_reads_only_its_own_lists_files(tmp_path: Path) -> None:
@@ -320,3 +352,161 @@ def test_a_store_reads_only_its_own_lists_files(tmp_path: Path) -> None:
     listed.write_text(json.dumps(declared), encoding="utf-8")
     with pytest.raises(StoreRefused, match="gaf_presence.series.json does not exist"):
         build_from(tmp_path, listed)
+
+
+def test_a_store_refuses_an_any_row_file_written_before_the_release_was_recorded(
+    tmp_path: Path,
+) -> None:
+    """A set file of the older shape names no release beside its accessions."""
+    from protea.core.cut_photo.companion_records import file_sha256
+    from protea.core.knowledge_presence.snapshots import StoreRefused
+    from tests.helpers.presence_photos import build_from
+
+    listed = _store_list(tmp_path)
+    declared = json.loads(listed.read_text(encoding="utf-8"))
+    folder = Path(declared["snapshots"][0]["companion"])
+    older = folder / "gaf_presence.lattice.parquet"
+    pq.write_table(pq.read_table(older).drop_columns(["declared_by"]), older)
+    assert "declared_by" not in pq.read_schema(older).names
+    # The record is rewritten with it, so the file hashes as its own record says and only
+    # the missing release is left to refuse the store.
+    record_path = folder / "gaf_presence.lattice.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["files"][older.name] = file_sha256(older)
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(StoreRefused, match="names no release beside its accessions"):
+        build_from(tmp_path, listed)
+
+
+def test_the_declaring_release_is_written_into_a_file_made_before_it(tmp_path: Path) -> None:
+    """The migration writes exactly the file the companion would have written, and the
+    record keeps the sha256 of the file it came from."""
+    from protea.core.cut_photo.companion_records import file_sha256
+    from protea.core.cut_photo.declaring_release import main
+
+    root, lattice, sha = _photos(tmp_path)
+    chosen = presence_set(lattice, 211, 142, root, {})
+    assert isinstance(chosen, PresenceSet)
+    out = root / "142" / "companion"
+    presence_pass(iter(gaf_lines()), out=out, chosen=chosen, read=GafRead(142, sha, "r"))
+    path = out / "gaf_presence.lattice.parquet"
+    record_path = out / "gaf_presence.lattice.json"
+    rebuilt = pq.read_table(path)
+    fresh = json.loads(record_path.read_text(encoding="utf-8"))
+
+    pq.write_table(rebuilt.drop_columns(["declared_by"]), path)
+    older = file_sha256(path)
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["files"][path.name] = older
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    assert main([str(lattice), "211", str(root), "--check-against", "142"]) == 0
+    migrated = pq.read_table(path)
+    assert migrated.column_names == rebuilt.column_names
+    assert migrated.to_pydict() == rebuilt.to_pydict()
+    written = json.loads(record_path.read_text(encoding="utf-8"))
+    assert written["migrated"]["from_sha256"] == older
+    assert written["files"][path.name] == file_sha256(path)
+    assert written["declared_by"] == {"125": 1, "136": 1, "142": 4}
+    # The record a store hashes differs from the one the companion writes in one key only,
+    # the one that says it was migrated: everything else, its shape included, is the same.
+    assert {k: v for k, v in written.items() if k != "migrated"} == fresh
+    assert (
+        record_path.read_text(encoding="utf-8")
+        == json.dumps(written, indent=2, sort_keys=True) + "\n"
+    )
+
+
+def test_the_migration_refuses_a_file_whose_accessions_are_not_the_walks(tmp_path: Path) -> None:
+    """A file of another set is left alone: the pass writes into no file it cannot account
+    for accession by accession."""
+    from protea.core.cut_photo.declaring_release import main
+
+    root, lattice, sha = _photos(tmp_path)
+    chosen = presence_set(lattice, 211, 142, root, {})
+    assert isinstance(chosen, PresenceSet)
+    out = root / "142" / "companion"
+    presence_pass(iter(gaf_lines()), out=out, chosen=chosen, read=GafRead(142, sha, "r"))
+    path = out / "gaf_presence.lattice.parquet"
+    table = pq.read_table(path).drop_columns(["declared_by"])
+    pq.write_table(table.slice(0, table.num_rows - 1), path)
+
+    assert main([str(lattice), "211", str(root)]) == 1
+    assert "declared_by" not in pq.read_schema(path).names
+
+
+def test_the_migration_finishes_a_run_that_stopped_between_the_two_writes(tmp_path: Path) -> None:
+    """A file that carries the column whose record does not name it: the record is completed
+    from the file, so running the pass again finishes what the run before it left."""
+    from protea.core.cut_photo.companion_records import file_sha256
+    from protea.core.cut_photo.declaring_release import main
+
+    root, lattice, sha = _photos(tmp_path)
+    chosen = presence_set(lattice, 211, 142, root, {})
+    assert isinstance(chosen, PresenceSet)
+    out = root / "142" / "companion"
+    presence_pass(iter(gaf_lines()), out=out, chosen=chosen, read=GafRead(142, sha, "r"))
+    path = out / "gaf_presence.lattice.parquet"
+    record_path = out / "gaf_presence.lattice.json"
+    # The parquet keeps its column; the record is the one a run that stopped after the
+    # parquet and before the record would have left: no declared_by, no migrated, and the
+    # sha256 of the file as it was before the column went in.
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record.pop("declared_by", None)
+    record.pop("migrated", None)
+    record["files"][path.name] = "the sha256 of the file before the column went in"
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    assert main([str(lattice), "211", str(root)]) == 0
+    again = json.loads(record_path.read_text(encoding="utf-8"))
+    assert again["declared_by"] == {"125": 1, "136": 1, "142": 4}
+    assert again["files"][path.name] == file_sha256(path)
+    assert "recovered" in again["migrated"]
+    assert "from_sha256" not in again["migrated"]
+
+
+def test_a_release_that_raises_is_reported_and_refuses_the_pass(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A photo the pass cannot read is recorded in the report and counted as a refusal,
+    instead of taking the whole report with it: over 86 releases the report is the result."""
+    from protea.core.cut_photo.declaring_release import main
+
+    root, lattice, sha = _photos(tmp_path)
+    chosen = presence_set(lattice, 211, 142, root, {})
+    assert isinstance(chosen, PresenceSet)
+    out = root / "142" / "companion"
+    presence_pass(iter(gaf_lines()), out=out, chosen=chosen, read=GafRead(142, sha, "r"))
+    (root / "142" / "sequences.parquet").write_bytes(b"not a parquet file")
+
+    assert main([str(lattice), "211", str(root)]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["refused"] == 1
+    assert "refused" in report["files"]["142"]
+
+
+def test_the_migration_finds_the_companion_of_a_photo_that_was_loaded(tmp_path: Path) -> None:
+    """A loaded photo lives outside the photos root and its companion does not. The series of
+    instance 211 has five such photos, and a pass that looked for their any-row files beside
+    the photo found none, so it skipped the five releases the store most needs."""
+    from protea.core.cut_photo.declaring_release import main
+
+    root, lattice, sha = _photos(tmp_path)
+    moved = tmp_path / "loaded" / "142"
+    moved.mkdir(parents=True)
+    for name in ("members.parquet", "sequences.parquet", "rows.parquet"):
+        if (root / "142" / name).is_file():
+            (root / "142" / name).rename(moved / name)
+    folders = tmp_path / "photo_folders.tsv"
+    folders.write_text(f"142\t{moved}\n", encoding="utf-8")
+
+    chosen = presence_set(lattice, 211, 142, root, {142: moved})
+    assert isinstance(chosen, PresenceSet)
+    out = root / "142" / "companion"
+    presence_pass(iter(gaf_lines()), out=out, chosen=chosen, read=GafRead(142, sha, "r"))
+    path = out / "gaf_presence.lattice.parquet"
+    rebuilt = pq.read_table(path)
+    pq.write_table(rebuilt.drop_columns(["declared_by"]), path)
+
+    assert main([str(lattice), "211", str(root), "--folders", str(folders)]) == 0
+    assert pq.read_table(path).to_pydict() == rebuilt.to_pydict()

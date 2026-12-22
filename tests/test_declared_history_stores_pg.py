@@ -31,6 +31,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from protea.core.knowledge_presence import build
+from protea.core.knowledge_presence.history_links import SNAPSHOT_AXES
 from protea.core.knowledge_presence.manifest import builder_files, file_sha256, write_manifest
 from protea.core.knowledge_presence.snapshots import read_snapshot_list, resolve_all
 from protea.core.operations import _declared_store as declared
@@ -61,6 +62,7 @@ from protea.infrastructure.orm.models.annotation.knowledge_history_sets import (
 from protea.infrastructure.orm.models.annotation.knowledge_presence import (
     KnowledgePresenceSet,
     KnowledgePresenceSnapshot,
+    KnowledgePresenceSnapshotAxis,
 )
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.storage.local import LocalFsArtifactStore
@@ -221,7 +223,10 @@ def _linked_store(tmp_path: Path) -> tuple[Path, dict[str, Any], Path, Path]:
     ontology = ontology_history_double(tmp_path / "history", snapshots, 194)
     facts = protein_facts_double(tmp_path / "history", snapshots, 194)
     listed = json.loads(snapshot_list.read_text(encoding="utf-8"))
-    listed.update(ontology_history=str(ontology), protein_facts=str(facts))
+    listed["history_stores"] = {
+        "ontology_history": str(ontology),
+        "protein_facts": str(facts),
+    }
     snapshot_list.write_text(json.dumps(listed), encoding="utf-8")
     args = argparse.Namespace(
         out=tmp_path / "stores", work=tmp_path / "work", revision="0" * 40, code_dir=ROOT, job_id=""
@@ -258,7 +263,8 @@ def test_a_linked_presence_store_is_declared_after_both_history_stores(
     result = load.LoadKnowledgePresenceOperation().execute(pg, _payload(folder), emit=_quiet)
     row = pg.get(KnowledgePresenceSet, uuid.UUID(result.result["set_id"]))
     assert row is not None and result.result["linked"] is True
-    assert f"linked to the ontology history store {ontology.name[:12]}" in row.description
+    assert f"ontology_history {ontology.name[:12]}" in row.description
+    assert f"protein_facts {facts.name[:12]}" in row.description
     history = pg.execute(select(OntologyHistorySet)).scalar_one()
     protein = pg.execute(select(ProteinFactsSet)).scalar_one()
     assert (row.ontology_history_set_id, row.protein_facts_set_id) == (history.id, protein.id)
@@ -270,25 +276,47 @@ def test_a_linked_presence_store_is_declared_after_both_history_stores(
         assert snapshot.format == 2
         assert snapshot.companion_sha256 == written["companion_sha256"]
         assert snapshot.gaf_presence_sha256 == written["gaf_presence_sha256"]
-        assert (snapshot.go_ordinal, snapshot.go_obo_sha256, snapshot.uniprot_ordinal) == (
-            written["go_ordinal"],
-            written["go_obo_sha256"],
-            written["uniprot_ordinal"],
+    # Every place of the store is a row of its own table, and no column of a snapshot.
+    placed = pg.execute(
+        select(KnowledgePresenceSnapshotAxis).order_by(
+            KnowledgePresenceSnapshotAxis.ordinal, KnowledgePresenceSnapshotAxis.axis
         )
-        assert snapshot.go_ordinal == snapshot.ordinal and snapshot.uniprot_ordinal == 0
+    ).scalars()
+    written_places = sorted(
+        pq.read_table(folder / SNAPSHOT_AXES).to_pylist(),
+        key=lambda place: (place["ordinal"], place["axis"]),
+    )
+    assert written_places
+    for place, written in zip(placed, written_places, strict=True):
+        assert place.set_id == row.id
+        assert (place.ordinal, place.axis) == (written["ordinal"], written["axis"])
+        assert place.axis_ordinal == written["axis_ordinal"]
+        assert place.placed_by_sha256 == written["placed_by_sha256"]
+        if place.axis == "ontology_history":
+            assert place.axis_ordinal == place.ordinal
+        else:
+            assert place.axis_ordinal == 0
 
 
 def _moved(rows: list[dict[str, Any]]) -> None:
-    rows[1]["go_ordinal"] = 3
+    """The snapshot at ordinal 1 is placed elsewhere on the ontology history axis."""
+    _on_go_axis(rows)["axis_ordinal"] = 3
 
 
 def _another_go_obo(rows: list[dict[str, Any]]) -> None:
-    rows[1]["go_obo_sha256"] = "f" * 64
+    _on_go_axis(rows)["placed_by_sha256"] = "f" * 64
+
+
+def _on_go_axis(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    return next(r for r in rows if r["ordinal"] == 1 and r["axis"] == "ontology_history")
 
 
 @pytest.mark.parametrize(
     ("change", "reason"),
-    [(_moved, "the declared stores place it at"), (_another_go_obo, "names the go.obo")],
+    [
+        (_moved, "the declared store puts it at"),
+        (_another_go_obo, "the declared store puts it at"),
+    ],
 )
 def test_a_snapshot_the_declared_stores_place_otherwise_is_refused(
     pg: Session, artifacts: LocalFsArtifactStore, tmp_path: Path, change: Any, reason: str
@@ -296,7 +324,7 @@ def test_a_snapshot_the_declared_stores_place_otherwise_is_refused(
     folder, manifest, ontology, facts = _linked_store(tmp_path)
     _photos(pg, manifest)
     _declare_history(pg, ontology, facts)
-    moved = rewritten_store(folder, snapshots=change)
+    moved = rewritten_store(folder, tables={SNAPSHOT_AXES: change})
     with pytest.raises(KnowledgePresenceRefused, match=reason):
         load.LoadKnowledgePresenceOperation().execute(pg, _payload(moved), emit=_quiet)
     assert _count(pg, KnowledgePresenceSet) == 0

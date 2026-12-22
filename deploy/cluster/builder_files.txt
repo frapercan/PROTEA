@@ -23,7 +23,12 @@
 # on a compute node and on the login node (the standard library), of
 # protea.core.cut_photo.companion and .gpad_census, the photo companion and the GPAD and GPI
 # census (pyarrow), of protea.core.knowledge_presence.build, the knowledge presence store
-# and its instance views (pyarrow), of protea.core.ontology_history.build, the ontology
+# and its instance views, of .instance_views, which compares those views when the store
+# is already built, and of .prefix_invariance, which reads invariant 6 on it by setting the
+# bits above a cut to a declared pattern, both outside the builder's own closure and sharing
+# their guards through .reading_a_built_store, which is outside it for the same reason
+# (pyarrow),
+# of protea.core.ontology_history.build, the ontology
 # history store and its instance views (pyarrow), and of protea.core.protein_facts.build,
 # the protein facts store, its flat-file passes and its instance views (pyarrow), and of
 # protea.core.observation_model.build, the observation attribution of every instance of a
@@ -67,6 +72,7 @@ protea/core/cut_photo/build.py
 protea/core/cut_photo/channels.py
 protea/core/cut_photo/companion.py
 protea/core/cut_photo/companion_records.py
+protea/core/cut_photo/declaring_release.py
 protea/core/cut_photo/companion_tables.py
 protea/core/cut_photo/formats.py
 protea/core/cut_photo/go_file_dates.py
@@ -116,12 +122,15 @@ protea/core/knowledge_presence/counts.py
 protea/core/knowledge_presence/electronic_references.py
 protea/core/knowledge_presence/events.py
 protea/core/knowledge_presence/history_links.py
+protea/core/knowledge_presence/instance_views.py
 protea/core/knowledge_presence/keys.py
 protea/core/knowledge_presence/lattice.py
 protea/core/knowledge_presence/manifest.py
 protea/core/knowledge_presence/naming.py
 protea/core/knowledge_presence/observation.py
 protea/core/knowledge_presence/ontology_files.py
+protea/core/knowledge_presence/prefix_invariance.py
+protea/core/knowledge_presence/reading_a_built_store.py
 protea/core/knowledge_presence/read.py
 protea/core/knowledge_presence/reduce.py
 protea/core/knowledge_presence/side_read.py
@@ -275,6 +284,8 @@ deploy/cluster/term_codes.sh
 deploy/cluster/calibration_fit.sh
 deploy/cluster/world_model.sh
 deploy/cluster/knowledge_presence.sh
+deploy/cluster/compare_instance_views.sh
+deploy/cluster/compare_prefix_invariance.sh
 deploy/cluster/ontology_history.sh
 deploy/cluster/protein_facts.sh
 deploy/cluster/observation_model.sh
@@ -284,6 +295,7 @@ deploy/cluster/uniref50_stream.sh
 deploy/cluster/manifest_status.sh
 deploy/cluster/fetch_source.sh
 deploy/cluster/fetch_release_series.sh
+deploy/cluster/record_the_declaring_release.sh
 deploy/cluster/fetch_gpad_and_gpi.sh
 deploy/cluster/release_lists/instance_211/lookback_lattice.tsv
 deploy/cluster/release_lists/instance_211/release_series.tsv
@@ -295,3 +307,4 @@ deploy/cluster/declared_tables/ontology_history/go_ref_renumbering.tsv
 deploy/cluster/declared_tables/ontology_history/mapping_file_aliases.tsv
 deploy/cluster/declared_tables/ontology_history/mapping_file_source_changes.tsv
 deploy/cluster/declared_tables/ontology_history/ontology_format_seams.tsv
+deploy/cluster/declared_tables/ontology_history/releases_with_two_builds.tsv

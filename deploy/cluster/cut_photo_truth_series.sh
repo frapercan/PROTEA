@@ -70,6 +70,11 @@
 # releases of the list; the others are neither built nor waited for.
 # Environment, with its defaults: SERIES_FILESET=fscratch (the mmlsquota line read),
 # SERIES_POLL_SECONDS=30 (how often a missing download is looked for).
+# SERIES_OVER_SOFT_QUOTA, when it holds a reason, declares that the account sits above
+# its soft quota for files this run does not own: the files of the peak are then measured
+# against 90 % of the hard limit, their bytes against the soft quota's share as always,
+# and only while the grace above the soft quota still outlasts the run. The declaration
+# and its reason are logged.
 #SBATCH -J cut-photo-truth-series
 #SBATCH -c 18
 #SBATCH --mem=16G

@@ -1,6 +1,6 @@
 """The declared tables an ontology history store is built and read with.
 
-Four tab-separated files, shipped with the builder code
+Five tab-separated files, shipped with the builder code
 (``deploy/cluster/declared_tables/ontology_history/``) and copied into every store, each
 with its sha256 in the store's manifest (addendum 3.2):
 
@@ -8,7 +8,10 @@ with its sha256 in the store's manifest (addendum 3.2):
 * ``mapping_file_source_changes.tsv``: mapping files that started or stopped for a reason of
   their own (invariant 37);
 * ``go_ref_renumbering.tsv``: GO_REF ids GO renumbered or made obsolete;
-* ``ontology_format_seams.tsv``: the history's own pipeline and reader seams.
+* ``ontology_format_seams.tsv``: the history's own pipeline and reader seams;
+* ``releases_with_two_builds.tsv``: the releases whose two obo files are two builds the
+  release stamped alike (decision B15); a release in that state that the table does not
+  declare refuses the build.
 
 **Tables built from later files (the critique, issue 18).** The rename and renumbering
 tables are read from the 2012 archive listing and the 2022-07-01 catalogue, after cuts
@@ -36,6 +39,7 @@ TABLES: Final[tuple[str, ...]] = (
     "mapping_file_aliases.tsv",
     "mapping_file_source_changes.tsv",
     "ontology_format_seams.tsv",
+    "releases_with_two_builds.tsv",
 )
 
 
@@ -65,9 +69,10 @@ def _rows(path: Path) -> list[dict[str, str]]:
 
 @dataclass(frozen=True)
 class DeclaredTables:
-    """The four tables, read, with the sha256 of each file."""
+    """The five tables, read, with the sha256 of each file."""
 
     alias_groups: tuple[tuple[str, ...], ...]
+    two_builds: dict[str, str]
     source_changes: dict[str, str]
     renumbering: dict[str, str]
     seams: tuple[Seam, ...]
@@ -92,6 +97,9 @@ def read_declared(folder: Path) -> DeclaredTables:
         raise DeclaredTableRefused(f"{folder}: a seam's dates do not parse: {exc}") from exc
     return DeclaredTables(
         alias_groups=tuple(tuple(names) for _, names in sorted(groups.items())),
+        two_builds={
+            row["folder"]: row["reason"] for row in _rows(folder / "releases_with_two_builds.tsv")
+        },
         source_changes={
             row["name"]: row["reason"] for row in _rows(folder / "mapping_file_source_changes.tsv")
         },

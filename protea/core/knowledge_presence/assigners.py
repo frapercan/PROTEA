@@ -30,6 +30,27 @@ a few more:
   photos (5,595 at the full photo 194): absent from one truth-only photo, no rename, it is
   declared in :data:`REAL_SOURCE_CHANGES`.
 
+The series store of 86 snapshots refused five more names at one step, 121 to 122, which the
+lattice never saw because it starts at 125. A key carries no assigner, so a key held by a
+vanishing name can be present at the later snapshot because another assigner already held it
+at the earlier one: the reading therefore takes the keys each vanishing name held that NO
+other of the five held at 121 (2026-12-19, off the refused store's own keys).
+
+- ``ENSEMBL`` holds 261,592 keys at 121 and none after; ``Ensembl`` holds 271,783 at 122 and
+  none before. Of the 236,846 keys ``ENSEMBL`` alone held, 232,895 continue under ``Ensembl``
+  (98.3 %), and 94.6 % of ``Ensembl``'s keys at 122 were ``ENSEMBL``'s at 121: a rename;
+- ``UniProtKB`` holds 3,647,953 keys at 121 and none after; ``UniProt`` holds 3,726,210 at
+  122. Of the 3,537,902 keys ``UniProtKB`` alone held, 3,536,272 continue under ``UniProt``
+  (100.0 %): a rename;
+- ``UniPathway`` holds 114,358 keys at 121 and none after, with no arrival of its size. Of
+  the 59,641 keys it alone held, every one but 23 is present under ``UniProt`` at 122
+  (100.0 %), so it was absorbed and did not stop. It is no rename of ``UniProt``, because it
+  held its own keys beside ``UniProtKB`` at 121, 47.7 % of them keys ``UniProtKB`` held too.
+  It needs no declaration: once the two renames are grouped, nothing appears at that step for
+  it to be a rename of, so the report lists it as a name that only vanished and refuses
+  nothing. The reading is written down here because the report says that a source stopped,
+  and this one did not: its annotations went on under another name.
+
 **Direction.** The canonical name of a group is its EARLIEST-SEEN name in the store's
 snapshot order, and each name's first snapshot is recorded (decision 22). A view at a
 snapshot therefore never shows a name first seen after it, and a store built with an
@@ -37,7 +58,9 @@ earlier mark picks the same canonical name. Two names of one group first seen at
 snapshot are ordered as the group declares them. On the lattice that starts at 125 the
 groups above are keyed ``GeneDB_Pfalciparum``, ``RefGenome``, ``EnsemblPlants/Gramene``
 and ``HGNC``: the canonical name is only a key; the manifest's alias record lists every raw
-name with its first snapshot and rows.
+name with its first snapshot and rows. A series store that starts at 118 keys the two groups
+of the step 121 to 122 ``ENSEMBL`` and ``UniProtKB``, and the lattice store, which starts at
+125 and never sees either name, keys them ``Ensembl`` and ``UniProt``.
 
 **Continuity.** Between two consecutive snapshots, an assigner that vanishes while another
 appears is either in an alias group or declared in :data:`REAL_SOURCE_CHANGES`, with its
@@ -65,6 +88,8 @@ ALIAS_GROUPS: Final[tuple[tuple[str, ...], ...]] = (
     ("RefGenome", "GO_Central"),
     ("EnsemblPlants/Gramene", "EnsemblPlants"),
     ("HGNC", "HGNC-UCL"),
+    ("ENSEMBL", "Ensembl"),
+    ("UniProtKB", "UniProt"),
 )
 
 #: Assigners declared as real source changes, name -> reason: a name that vanishes or

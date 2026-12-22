@@ -68,11 +68,20 @@ ENTRY_POINTS = {
     "protea.core.cut_photo.history_sources": frozenset(),
     "protea.core.cut_photo.companion_records": frozenset(),
     "protea.core.cut_photo.go_file_dates": frozenset(),
-    # The photo companion and the GPAD and GPI census run on a compute node with pyarrow.
+    # The photo companion and the GPAD and GPI census run on a compute node with pyarrow, and
+    # so does the pass that writes the declaring release into any-row files made before it.
     "protea.core.cut_photo.companion": frozenset({"pyarrow"}),
     "protea.core.cut_photo.gpad_census": frozenset({"pyarrow"}),
-    # The knowledge presence store and its instance views are built on a CPU node.
+    "protea.core.cut_photo.declaring_release": frozenset({"pyarrow"}),
+    # The knowledge presence store and its instance views are built on a CPU node, and so are
+    # the two passes read against a store that is already built: the one that compares its
+    # views (invariant 7) and the one that sets the bits above a cut to a declared pattern
+    # (invariant 6). Both stay outside the builder's own closure on purpose, and each
+    # docstring says why: a pass inside it would change the builder of every store built
+    # afterwards and leave the stores already written unable to agree with their own views.
     "protea.core.knowledge_presence.build": frozenset({"pyarrow"}),
+    "protea.core.knowledge_presence.instance_views": frozenset({"pyarrow"}),
+    "protea.core.knowledge_presence.prefix_invariance": frozenset({"pyarrow"}),
     # So are the ontology history store and its instance views.
     "protea.core.ontology_history.build": frozenset({"pyarrow"}),
     # So are the protein facts store, its flat-file passes and its instance views.
@@ -102,6 +111,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/cut_photo_build.sh",
         "deploy/cluster/cut_photo_truth.sh",
         "deploy/cluster/cut_photo_truth_series.sh",
+        "deploy/cluster/record_the_declaring_release.sh",
         "deploy/cluster/homology_build.sh",
         "deploy/cluster/homology_self_scores.sh",
         "deploy/cluster/homology_diagnostics.sh",
@@ -116,6 +126,8 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/calibration_fit.sh",
         "deploy/cluster/world_model.sh",
         "deploy/cluster/knowledge_presence.sh",
+        "deploy/cluster/compare_instance_views.sh",
+        "deploy/cluster/compare_prefix_invariance.sh",
         "deploy/cluster/ontology_history.sh",
         "deploy/cluster/protein_facts.sh",
         "deploy/cluster/observation_model.sh",
@@ -143,6 +155,7 @@ def test_the_shipped_list_is_the_import_closure_and_the_job_scripts() -> None:
         "deploy/cluster/declared_tables/ontology_history/mapping_file_aliases.tsv",
         "deploy/cluster/declared_tables/ontology_history/mapping_file_source_changes.tsv",
         "deploy/cluster/declared_tables/ontology_history/ontology_format_seams.tsv",
+        "deploy/cluster/declared_tables/ontology_history/releases_with_two_builds.tsv",
     }
     assert all((ROOT / name).is_file() for name in scripts)
 
@@ -191,26 +204,31 @@ def test_the_download_refuses_a_source_past_the_mark(url: str, tmp_path: Path) -
 #: Content-Length (none when empty); a range request (-r S-E -o OUT) writes those bytes of
 #: FAKE_BODY. Each request is logged in FAKE_CURL_CALLS.
 FAKE_CURL = r"""#!/bin/bash
-range= out= head=
+range= out= head= url=
 while [ $# -gt 0 ]; do
   case $1 in
     -r) range=$2; shift ;;
     -o) out=$2; shift ;;
     --retry|--retry-delay) shift ;;
     -*I*) head=1 ;;
+    http*) url=$1 ;;
   esac
   shift
 done
 if [ -n "$head" ]; then
-  echo HEAD >> "$FAKE_CURL_CALLS"
+  echo "HEAD $url" >> "$FAKE_CURL_CALLS"
   printf 'HTTP/1.1 301 Moved Permanently\r\nContent-Length: 0\r\n\r\nHTTP/1.1 200 OK\r\n'
   [ -n "${FAKE_SERVED:-}" ] && printf 'Content-Length: %s\r\n' "$FAKE_SERVED"
   printf '\r\n'
   exit 0
 fi
-echo "RANGE $range" >> "$FAKE_CURL_CALLS"
+echo "RANGE $range $url" >> "$FAKE_CURL_CALLS"
 s=${range%-*}; e=${range#*-}
-tail -c +$((s + 1)) "$FAKE_BODY" | head -c $((e - s + 1)) > "$out"
+if [ -n "$out" ]; then
+  tail -c +$((s + 1)) "$FAKE_BODY" | head -c $((e - s + 1)) > "$out"
+else
+  tail -c +$((s + 1)) "$FAKE_BODY" | head -c $((e - s + 1))
+fi
 """
 #: The GPI file of release 125, whose declared size was once a hundredth of the file's.
 GPI_125 = "https://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/gp_information.goa_uniprot.125.gz"
@@ -260,6 +278,78 @@ def test_the_download_fetches_only_the_size_the_server_gives(
         return
     assert done.returncode == 1
     assert not ranges and not file.exists()
+
+
+#: A Swiss-Prot archive, to show that a source that is not GOA's keeps the scheme it declares.
+ARCHIVE_2013_01 = (
+    "https://ftp.uniprot.org/pub/databases/uniprot/previous_releases/release-2013_01"
+    "/knowledgebase/uniprot_sprot-only2013_01.tar.gz"
+)
+
+
+def _fetch_with_a_fake_curl(tmp_path: Path, url: str, **extra: str) -> tuple[str, list[str]]:
+    """Runs the fetch of a hundred bytes with the fake curl; returns its log and its calls."""
+    body = tmp_path / "remote.gz"
+    body.write_bytes(bytes(range(100)))
+    curl = tmp_path / "bin" / "curl"
+    curl.parent.mkdir(exist_ok=True)
+    curl.write_text(FAKE_CURL)
+    curl.chmod(0o755)
+    calls = tmp_path / "calls"
+    done = subprocess.run(
+        [
+            "bash",
+            str(CLUSTER / "fetch_source.sh"),
+            url,
+            str(tmp_path / "out" / "file.gz"),
+            "100",
+            "2",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env=os.environ
+        | {
+            "PATH": f"{curl.parent}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_BODY": str(body),
+            "FAKE_SERVED": "100",
+            "FAKE_CURL_CALLS": str(calls),
+            "FETCH_RETRY_SECONDS": "0",
+            **extra,
+        },
+    )
+    seen = calls.read_text().splitlines() if calls.exists() else []
+    return done.stdout + done.stderr, seen
+
+
+def test_the_goa_files_are_asked_for_over_the_scheme_it_is_given(tmp_path: Path) -> None:
+    """EBI's TLS service refused nine of ten connections from the login node on 2026-12-16,
+    while its plain http service answered the first try."""
+    log, seen = _fetch_with_a_fake_curl(tmp_path, GPI_125, FETCH_GOA_SCHEME="http")
+    assert "SOURCE_FETCHED" in log, log
+    assert "GOA OVER PLAIN HTTP" in log
+    assert seen and all(c.split()[-1].startswith("http://ftp.ebi.ac.uk/") for c in seen), seen
+
+
+def test_the_goa_files_are_asked_for_over_the_declared_scheme_by_default(tmp_path: Path) -> None:
+    log, seen = _fetch_with_a_fake_curl(tmp_path, GPI_125)
+    assert "SOURCE_FETCHED" in log, log
+    assert "GOA OVER PLAIN HTTP" not in log
+    assert seen and all(c.split()[-1].startswith("https://ftp.ebi.ac.uk/") for c in seen), seen
+
+
+def test_a_source_that_is_not_goa_keeps_the_scheme_it_declares(tmp_path: Path) -> None:
+    log, seen = _fetch_with_a_fake_curl(tmp_path, ARCHIVE_2013_01, FETCH_GOA_SCHEME="http")
+    assert "SOURCE_FETCHED" in log, log
+    assert "GOA OVER PLAIN HTTP" not in log
+    assert seen and all(c.split()[-1].startswith("https://ftp.uniprot.org/") for c in seen), seen
+
+
+def test_a_scheme_other_than_plain_http_is_refused(tmp_path: Path) -> None:
+    log, seen = _fetch_with_a_fake_curl(tmp_path, GPI_125, FETCH_GOA_SCHEME="ftp")
+    assert "REFUSED: FETCH_GOA_SCHEME takes http, not ftp" in log, log
+    assert not seen
 
 
 @pytest.mark.parametrize(

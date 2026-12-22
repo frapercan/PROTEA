@@ -57,8 +57,13 @@ def test_an_undeclared_rename_refuses_the_store(tmp_path: Path) -> None:
         "160->172 ASPGD",
         "160->172 SomeDB",
     ]
-    (aliases,) = manifest["aliases"]
-    assert aliases["canonical"] == "ASPGD"
+    # Every declared group a store has seen gets a record; the scenario's own assigners are
+    # the later name of two more of them, each keying itself because the earlier never shows.
+    recorded = {record["canonical"]: record for record in manifest["aliases"]}
+    assert sorted(recorded) == ["ASPGD", "Ensembl", "UniProt"]
+    # AspGD never shows here: the rename this scenario makes undeclared writes SomeDB instead.
+    assert [name["name"] for name in recorded["ASPGD"]["names"]] == ["ASPGD"]
+    assert recorded["ASPGD"]["names"][0]["first_snapshot"] == 160
 
 
 #: The releases of the lattice store 211, and the annotations per release of the names
@@ -151,3 +156,48 @@ def test_a_tie_at_the_first_snapshot_follows_the_declared_order() -> None:
     table = alias_table(first_seen_of(_lattice_rows(LATTICE_ANNOTATIONS)[1:]))
     assert table.canonical_name("GeneDB_Tbrucei") == "GeneDB_Pfalciparum"
     assert table.canonical_name("GO_Central") == "RefGenome"
+
+
+#: The step 121 to 122 of the series store of 86 snapshots, in store keys, as the refused
+#: store holds them (the reading of 2026-12-19). The lattice never sees it: it starts at 125.
+SERIES_STEP = [
+    {"ENSEMBL": 261592, "UniProtKB": 3647953, "UniPathway": 114358, "GO_Central": 1},
+    {"Ensembl": 271783, "UniProt": 3726210, "GO_Central": 1},
+]
+
+
+def test_the_step_121_to_122_is_clear_under_the_two_groups_it_declares() -> None:
+    """ENSEMBL to Ensembl and UniProtKB to UniProt are renames. UniPathway then vanishes with
+    nothing left appearing beside it, so it is reported and refuses nothing, which is what a
+    source that stopped looks like: the reading that it did not stop is in the module."""
+    releases = [121, 122]
+    assert undeclared_changes(
+        continuity_report(SERIES_STEP, releases, groups=(), real_changes={})
+    ) == [
+        "121->122 ENSEMBL",
+        "121->122 Ensembl",
+        "121->122 UniPathway",
+        "121->122 UniProt",
+        "121->122 UniProtKB",
+    ]
+    (step,) = continuity_report(SERIES_STEP, releases)
+    assert step["undeclared"] == []
+    assert step["vanished"] == {
+        "ENSEMBL": 261592,
+        "UniPathway": 114358,
+        "UniProtKB": 3647953,
+    }
+    assert step["appeared"] == {"Ensembl": 271783, "UniProt": 3726210}
+    # Only the two groups clear it: they are what the store needed, and nothing else.
+    assert undeclared_changes(continuity_report(SERIES_STEP, releases, real_changes={})) == []
+
+
+def test_a_series_store_keys_the_step_by_the_name_it_sees_first() -> None:
+    """A store that starts at 118 holds the earlier names; the lattice, starting at 125,
+    never sees them and keys the same groups by the later ones."""
+    series = alias_table(first_seen_of(SERIES_STEP))
+    assert series.canonical_name("Ensembl") == "ENSEMBL"
+    assert series.canonical_name("UniProt") == "UniProtKB"
+    assert series.canonical_name("UniPathway") == "UniPathway"
+    lattice = alias_table(first_seen_of(_lattice_rows(LATTICE_ANNOTATIONS)))
+    assert lattice.canonical_name("UniProt") == "UniProt"

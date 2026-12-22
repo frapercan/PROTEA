@@ -262,8 +262,10 @@ store's folder and manifest URIs with their sha256, its format and bytes, its co
 declared tables an ontology history store copied by their sha256, the presence and ontology
 history stores an observation store read, and the revisions and jobs that built and loaded
 it. A presence store of format 2 names the ontology history and protein facts stores its
-snapshots' ordinals point into, and each of its snapshots its photo companion, its any-row
-record and, when linked, its go.obo by sha256 and its ordinals in both stores.
+snapshots are placed on, and each of its snapshots its photo companion and its any-row
+record; where a snapshot sits on an axis is a row of ``knowledge_presence_snapshot_axis``,
+naming the axis, the ordinal in that axis's store and the digest it was placed by, so a
+further dated axis adds rows and no column.
 
 .. automodule:: protea.infrastructure.orm.models.annotation.knowledge_history_sets
    :members:

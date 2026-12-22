@@ -127,6 +127,30 @@ Steps
    archives stay in parts and are checked by the md5 of their stream by the job that
    reads them.
 
+   **When a server throttles.** The fourth argument is how many byte ranges are asked
+   for at once. A range the server cuts short is continued where it stopped, so a
+   transfer that is reset makes no progress only if every try is reset. Two settings
+   in the environment, read by ``fetch_source.sh`` and so by the stream that calls it:
+   ``FETCH_PARTS_MAX`` lowers that argument for every file of the run
+   (``FETCH_PARTS_MAX=1`` asks for one range at a time), and ``FETCH_RANGE_TRIES``
+   (5) is how many tries each range gets, the pause between them growing by
+   ``FETCH_RETRY_SECONDS`` (20) each time. On 2026-12-16 EBI answered one connection
+   in five from the login node, against three in five from a desktop at the same
+   moment; a run of that kind goes with ``FETCH_PARTS_MAX=1 FETCH_RANGE_TRIES=12``,
+   and the log line ``PARTS lowered`` says it was read.
+
+   **When only the TLS service is throttled.** Measure the other services before
+   slowing the run down: on 2026-12-16 EBI refused nine of ten connections to
+   ``https://ftp.ebi.ac.uk`` from the login node all day, while its plain http and
+   ftp services answered the first try (seven of eight parallel ranges, 254 MiB in
+   72 s, against 0.4 MiB/s over TLS). ``FETCH_GOA_SCHEME=http`` then asks for GOA's
+   files, and only those, over plain http; the release list keeps the declared URL,
+   the marker records it, and the log says ``GOA OVER PLAIN HTTP`` for each file.
+   Integrity does not rest on the transport: the declared size is checked, the md5
+   where one is published, and the sha256 is the one the job that reads the file
+   checks. GO's own files come from ``release.geneontology.org`` and UniProt's
+   archives from ``ftp.uniprot.org``, which this setting never touches.
+
 3. **Measure** (one job)::
 
       sbatch [partition] <code-dir>/deploy/cluster/cut_photo_measure.sh <python> <code-dir> <cut> <cut-date> \
@@ -262,12 +286,36 @@ go-basic header against the list's ``go_data_version``. The store's reader of an
 dates a header that cannot be read by its folder (version 1 raised on ``2013-05-32``) and
 refuses a file whose folder or header is after its snapshot.
 
+**When the account is over its soft quota for files of another run.** A cluster
+account is shared, and an environment installed by another line can hold tens of
+thousands of files: on 2026-12-16 one of 47,923 files took the account to 120,467 of a
+soft quota of 100,000, while the whole series work held 4,177. The series needs about
+3,700 files, so it is neither what crosses the soft quota nor what can clear it, and
+GPFS takes writes all the same until the grace ends (the hard limit was 500,000 files
+with seven days of grace). ``SERIES_OVER_SOFT_QUOTA`` is how a run says so, with the
+reason as its value: the files of the peak are then measured against 90 % of the hard
+limit, which is the ceiling the file system really holds, while its bytes keep the soft
+quota's share, because the blocks count their own grace and a file system filled to its
+hard limit stops every run on it. The preflight logs
+``QUOTA_EXCEPTION held (<reason>)`` with the reading, the hard limit and the grace. The
+exception does not hold when the grace above the soft quota is shorter than two days,
+the series job's own time limit, because writes would start failing mid-run; the line
+then reads ``QUOTA_EXCEPTION not held`` and the soft quota refuses as before. The honest
+way out of a file count that stays high is to ask the centre for more quota, not to
+declare the exception for ever.
+
 **The quota and the rolling window.** Both scripts read ``mmlsquota`` first (bytes
 and files of the fileset, ``fscratch`` unless ``SERIES_FILESET`` says otherwise),
 log the reading and the projected peak of the stream, and refuse when even one
-release in flight would take the account past 90 % of its soft quota. The window,
-the most raw GAFs in flight at once, is the largest from one to six whose peak fits
-(``WINDOW_MAX``, the stream's last argument, lowers it). The projection holds the
+release in flight would take the account past 90 % of its soft quota (or of its hard
+limit, under a declared exception). The window,
+the most raw GAFs in flight at once, is the largest up to forty-eight whose peak fits
+(``WINDOW_MAX``, the stream's last argument, lowers it; left out, the quota is the only
+ceiling). Six was right while the builders run beside the stream, and wrong when the build
+job waits in a cluster's queue: on 2026-12-16 Slurm put its start twenty-five hours out and
+a window of six left the stream idle for all of them, with 565 GiB free under the byte
+ceiling and 375 GiB still to fetch. The download is free to run that far ahead, so the
+projection is what bounds it and the builders find the work waiting when they start. The projection holds the
 window's largest GAFs and archives (a loaded photo's GAF too: its companion reads it),
 the largest GAF once more (``fetch_source.sh`` joins a GAF's parts beside the joined
 file), every GO history file, a twentieth of the GAF bytes for the photos and a
@@ -398,7 +446,8 @@ before.
    ``gaf_presence.<list>.parquet`` (``lattice`` for the lookback lattice, ``series`` for
    the series lists): the accessions of the release's paired Swiss-Prot and the members
    of it and of every earlier snapshot of the declared list, each with whether the GAF
-   holds a row for it (invariant 41). The pass waits until every earlier snapshot of the
+   holds a row for it and with the earliest declared release that put it there, which a
+   store checks the set against (invariant 41). The pass waits until every earlier snapshot of the
    list has its ``snapshot.json``. A loaded photo's members are read from its own folder,
    named in ``<photos>/photo_folders.tsv`` (``<release><TAB><folder>``; any release not
    named there is ``<photos>/<release>``). When the companion of the same GAF is already
@@ -453,8 +502,12 @@ before.
    with the reason (``KEPT``). A refused photo's GAF goes too (EBI remains its source).
    A failed photo's GAF is kept and holds its place in the window; once nothing has moved for
    ``SERIES_IDLE_SECONDS`` (six hours), the stream writes ``<src>/fetched/stream.stopped``,
-   which ends the job too, and exits 4. An archive is deleted once no release left in
-   the list pairs with it; GO files are kept.
+   which ends the job too, and exits 4. An archive is deleted once every release that
+   pairs with it has both its photo and this list's companion verified, the same bar the
+   GAF keeps: the companion pass reads the archive for the paired Swiss-Prot accessions, so
+   a complete photo alone is not enough. An archive let go on the photo alone deadlocked
+   the run of 2026-12-16, because the build job then waited for a file the stream had
+   already walked past and would not fetch again. GO files are kept.
 
 7. **The GPAD and GPI census** (decision B13 (a), counts only, for the pilot's releases
    125 and 142). GOA publishes beside each GAF a GPAD file (one annotation per row, with
@@ -471,8 +524,18 @@ before.
    the GAF share, the relations and negations, ECO ids beside the GAF's codes by
    reference class, isoform objects, extensions and property keys, GPI's object types and
    cross-reference prefixes, and which model-organism ids of the GAF's IBA rows the GPI
-   names). Nothing is read into a store before the author's reading. Run the script
-   again after the job: it deletes each file whose sha256 the census recorded.
+   names). Each file is read in the layout its version header names: GPI 1.1 (GOA's,
+   nine columns with no DB column, the database in its ``!namespace`` header) or GPI 1.2
+   (ten columns, DB first), and GPAD 1.1. Any other version, or a file without its version
+   header, is refused before the GAF is read: the release's ``passes.log`` holds
+   ``REFUSED: <reason>`` and the job logs the census's exit 2. Nothing is read into a store
+   before the author's reading. A GPI 1.1 file without ``!namespace`` is refused too; after
+   a refusal the GPAD and GPI files are kept (no census was written) and the next job
+   tries again. Run the script again after the job: it deletes each file whose sha256 the
+   census recorded. Time: the census of one release took about 3,000-3,100 s on the
+   pilot's 125 (GAF about 1,100 s, GPAD about 1,900 s, GPI about 150 s; estimate after the
+   per-row saving), so a job that runs the census of 125 and 142 beside their companions
+   asks about 05:00:00 (two to three times the measure), not the script's 02:00:00.
 
 **Recipes.** A release with a snapshot manifest is never built or fetched again as it
 stands. In each recipe, stop the stream first if it is still running (its log's last

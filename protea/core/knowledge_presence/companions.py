@@ -270,10 +270,24 @@ def _entries(path: Path, snapshot: Snapshot, bounds: list[str], out: spill.Spill
 
 
 def _gaf_presence(path: Path, snapshot: Snapshot, bounds: list[str], out: spill.Spill) -> None:
-    """The any-row set of the snapshot, ``paired`` checked against the photo's Swiss-Prot."""
+    """The any-row set of the snapshot, ``paired`` checked against the photo's Swiss-Prot.
+
+    Every row travels with what justifies it in ``value``: ``paired`` when the snapshot's
+    own Swiss-Prot holds the accession, and otherwise the release that declared it, written
+    as a decimal, so the reduction can check the set against the store's own snapshots
+    (:func:`protea.core.knowledge_presence.side_tables._gaf_presence`).
+    """
     paired = pq.read_table(snapshot.photo / "sequences.parquet", columns=["accession"])
     in_release = paired.column("accession")
-    for batch in pq.ParquetFile(path).iter_batches(BATCH_ROWS):
+    file = pq.ParquetFile(path)
+    if "declared_by" not in file.schema_arrow.names:
+        raise StoreRefused(
+            f"the any-row file of {snapshot.release} names no release beside its accessions: "
+            "it was written before the set recorded what declared it. The column needs no "
+            "GAF, so run protea.core.cut_photo.declaring_release over the list, which takes "
+            "it from the photos' own members"
+        )
+    for batch in file.iter_batches(BATCH_ROWS):
         accession = as_array(batch.column("accession"))
         claimed = as_array(batch.column("paired_swissprot"))
         held = pc.is_in(accession, value_set=in_release)
@@ -282,7 +296,8 @@ def _gaf_presence(path: Path, snapshot: Snapshot, bounds: list[str], out: spill.
                 f"the any-row file of {snapshot.release} marks accessions paired that its "
                 "photo's Swiss-Prot does not hold, or the reverse"
             )
-        value = pc.if_else(held, "paired", "")
+        declared = pc.cast(as_array(batch.column("declared_by")), pa.string())
+        value = pc.if_else(held, "paired", declared)
         table = _side_rows(
             {"accession": accession}, GAF_SET, value, as_array(batch.column("any_row")), snapshot
         )
