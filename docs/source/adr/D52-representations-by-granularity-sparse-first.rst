@@ -12,7 +12,7 @@ ADR-D52: Representations by granularity in one registry, sparse first
 :Depends on: ADR-D51 (per-residue codes from a frozen vocabulary)
 
 Context: one table for vectors, and the next representations are not vectors per sequence
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The platform registers recipes in ``embedding_config`` and stores their output in
 ``sequence_embedding``: one dense half precision vector per sequence (or per chunk).

@@ -18,7 +18,7 @@ ADR-D58: Every cited entity carries a short descriptor and a long one
              its version pair)
 
 Context: the platform can name four of its entities and cites eighty-seven rows it cannot name
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Measured on this deployment on 2026-11-10, over every table in the schema:
 
@@ -136,7 +136,7 @@ more than one window. So the hex is not laziness: it is the only identifier the
 row has.
 
 Decision 1: the scope is what gets cited, not what gets counted
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 A descriptor belongs to a row somebody names in a sentence: a configuration, a
 set, a snapshot, a run, a frame, a model, a window, a release. It does not
@@ -165,7 +165,7 @@ Three entities sit on the line and are decided here:
   keep what they have.
 
 Decision 2: the short descriptor is a name, which means unique and stable
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``short_name`` is a lowercase slug, at most 77 characters (amended 2026-11-30: it
 was 64; the limit is the longest short name the platform derives, see the note on
@@ -188,7 +188,7 @@ What it must not be:
 * a timestamp alone, which distinguishes rows without describing them.
 
 Decision 3: the long descriptor names every field that varies among its siblings
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``description`` is a sentence, in English, that says what the row is and what
 separates it from the rows it will be compared against. The rule for its
@@ -208,7 +208,7 @@ in both ends, 40.531 delta proteins" names exactly one, and a reader can check
 every clause against the row.
 
 Decision 4: both are written at creation, by the operation, and the backfill derives
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 New rows get both descriptors in the same flush that creates them, from the
 operation that measured the row. Not by a later ``UPDATE``, and not by a
@@ -278,7 +278,7 @@ Correspondence, one line per entity, naming what each descriptor derives from:
      - the pair count and the file it was read from
 
 Decision 5: a gate, because a rule that depends on remembering produces the next gap
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``scripts/check_sets.py`` already walks the ORM metadata and reports four
 criteria over the six set tables. This adds a fifth criterion over a wider

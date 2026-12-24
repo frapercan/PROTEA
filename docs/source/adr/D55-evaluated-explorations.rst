@@ -1,5 +1,5 @@
 ADR-D55: Evaluated explorations, one unit for a hypothesis, its rules, its arms, its report and its review
-=========================================================================================================
+==========================================================================================================
 
 :Status: Accepted (2026-11-30). It was accepted in principle by the author on
          2026-11-04 (the lab's decision D27), with the details open for
