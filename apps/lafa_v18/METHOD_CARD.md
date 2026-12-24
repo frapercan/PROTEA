@@ -232,4 +232,8 @@ as a new `RerankerModel` row that the next bundle export consumes.
 
 ## Contact
 
-`frapercan1@gmail.com` (primary), `frapercan1@alum.us.es` (academic).
+Francisco Miguel Perez Canales, ORCID
+[0009-0008-6422-2303](https://orcid.org/0009-0008-6422-2303), Universidad de
+Sevilla and Centro Andaluz de Biologia del Desarrollo (CSIC). Reach the author
+through the ORCID record or by an issue on
+<https://github.com/frapercan/PROTEA>.

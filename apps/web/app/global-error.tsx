@@ -88,6 +88,14 @@ export default function GlobalError({
             >
               Retry
             </button>
+            {/*
+              A plain anchor, not next/link. This boundary replaces the whole
+              document and renders outside the router, so a Link here has no
+              router context to navigate with; the full load is the point. The
+              rule reports this once per locale route it resolves "/en" against,
+              which is the whole of the lint run's no-html-link-for-pages count.
+            */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
             <a
               href="/en"
               style={{
