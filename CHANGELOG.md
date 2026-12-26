@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ### Added
 
 - **The router**, a mechanism beside the stratum mixture rather than inside it
@@ -20,8 +22,6 @@
   member alone, the per-protein oracle over the same five members is 0.4849 against the mixture's
   0.4223 and over thirteen members 0.5424, while mixing those thirteen moves the mixture by +0.0008.
   Members that add nothing to a mixture nearly double the ceiling of a router.
-
-## Unreleased
 
 ### Behaviour changes
 
