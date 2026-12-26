@@ -16,8 +16,8 @@ stratum, where a stratum is the knowledge class and aspect, then the identity ba
 of the closest truth member, then the length band. The weights are on the simplex
 and fitted out of fold on the three fitting windows.
 
-Measured on the validation frame, that whole apparatus -- four levels of
-stratification, 178 strata, a fitted simplex per stratum -- is worth **+0.0035**
+Measured on the validation frame, that whole apparatus (four levels of
+stratification, 178 strata, a fitted simplex per stratum) is worth **+0.0035**
 over its own dominant member read alone, with a 95 % interval of
 ``[+0.0013, +0.0056]`` over 2,000 paired replicates. The gain is not spread evenly.
 It is the cells where the target already had an annotation of the aspect: LK/BPO
@@ -66,7 +66,7 @@ so it cannot be expressed in that contract without the apply lying about what it
 
 **Trained against the label, not against which member is best.** Of the
 parameter-free rules read on the same frame, the one that identified the oracle's
-member most often -- 24.5 % of rows against the strongest member's 8.4 % -- scored
+member most often, 24.5 % of rows against the strongest member's 8.4 %, scored
 the worst of all, ``0.2140`` against ``0.4189``. A wrong pick toward a member that
 emits almost nothing destroys recall; a wrong pick toward the strongest member is
 usually only slightly wrong. A router aimed at the member is aimed at the wrong
