@@ -11,8 +11,10 @@
  *
  * Nothing here is read from the API: no route serves the ladder yet (the
  * surfaces design plans `GET /ladder`), so the file is updated by hand with the
- * stage or the pull request that moves a rung, the way a record is, and its
- * `asOf` moves with it.
+ * pull request that moves a rung, the way a record is, and its `asOf` moves with
+ * it. At the end of a stage the ladder driver's board generator writes the
+ * stage's board (lib/stageBoards, lib/stageBoard.ts) and updates this file from
+ * the same verified records: `latestStage`, the rungs the stage read, `asOf`.
  */
 
 import status from "./ladderStatus.json";
@@ -32,7 +34,8 @@ export type RungStatus = {
   builtBy: number[];
   /**
    * Its reading on the toy windows, with the stage of the toy driver that reads it, or
-   * the stages, in the order they read it, when more than one did.
+   * the stages, in the order they read it, when more than one did. A rung read outside
+   * the driver's stages names no stage and carries a note that says how it was read.
    */
   toy: { state: StageState; stage?: string | string[]; note?: string };
   /** Its reading on the full corpus, in the public store. */
@@ -56,11 +59,6 @@ export type ToyReading = {
   notRuleDeviationPairs: { fewest: number; most: number };
   pairsPerWindow: { fewest: number; most: number };
   /**
-   * The last stage of the toy that was read, when it came after `stage`, and the code
-   * revision it ran at. The front page names it with the rungs the table says it read.
-   */
-  latest?: { stage: string; revision: string };
-  /**
    * A stage declared running on the toy, with its first and last rung. A file kept by
    * hand cannot know what runs now, so it is left out unless a stage is declared
    * running, and the front page then claims nothing runs.
@@ -68,11 +66,48 @@ export type ToyReading = {
   running?: { stage: string; firstRung: string; lastRung: string };
 };
 
+/** n-weighted means of one metric over the window and each setting, each with its n, and the flat mean. */
+export type MeansWithN = Record<"all" | "NK" | "LK" | "PK", { mean: number | null; n: number }> & {
+  flatMean: number | null;
+};
+
+/**
+ * The last stage of the toy whose board is published, as the board generator writes it
+ * from the stage's verified records: the parts that ran it and their revisions, the
+ * rungs it read, how many readings, comparisons (by verdict) and refusals, and three
+ * readings by role (ours, the calibrated maximum, the coverage guarantee) with their
+ * weighted Fmax, n-weighted per setting. `boardSha256` is the digest of the board's file.
+ */
+export type LatestStage = {
+  stage: string;
+  /** The board's name in lib/stageBoards. */
+  board: string;
+  endedAt: string;
+  window: { id: string; label: string };
+  parts: Array<{ part: string; deploy: string; revision: string }>;
+  rungs: string[];
+  readings: number;
+  comparisons: { read: number } & Record<string, number>;
+  refusals: number;
+  headline: Array<{
+    role: "ours" | "calibratedMaximum" | "coverageGuarantee";
+    key: string;
+    /** The reading's page under its stage's board. */
+    slug: string;
+    evaluationResult: string;
+    revision: string;
+    fmax_w: MeansWithN;
+  }>;
+  boardSha256: string;
+};
+
 export type LadderStatus = {
   asOf: string;
   semanticModelVersion: string;
   toyReading: ToyReading;
   rungs: RungStatus[];
+  /** Absent until a stage's board is published. */
+  latestStage?: LatestStage;
 };
 
 export const LADDER_STATUS = status as LadderStatus;

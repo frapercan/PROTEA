@@ -6,7 +6,15 @@ import { NineCellGrid } from "@/components/book/NineCellGrid";
 import { ReceiptFootnote } from "@/components/book/ReceiptFootnote";
 import { FRAME, METRIC, PILLARS, THESIS_SENTENCE } from "@/lib/book";
 import { EXTERNAL_RESULT, LINKS } from "@/lib/campaign";
-import { ANNOTATION_FIRST_LOG, ANNOTATION_FIRST_PLANS, inLocale } from "@/lib/history";
+import {
+  ANNOTATION_FIRST_LOG,
+  ANNOTATION_FIRST_PLANS,
+  LABORATORY_ARMS_BEFORE_THE_LADDER,
+  RESULTS_BEFORE_THE_LADDER,
+  TOY_LINES_BEFORE_THE_BOARDS,
+  inLocale,
+} from "@/lib/history";
+import { revisionUrl, shortRevision } from "@/lib/ladderStatus";
 
 /**
  * The History page (the author, 2026-11-30): the story the site told before the
@@ -19,7 +27,12 @@ import { ANNOTATION_FIRST_LOG, ANNOTATION_FIRST_PLANS, inLocale } from "@/lib/hi
  *   - the live showcase the annotate page carried, whose old address
  *     redirects here too;
  *   - the annotation-first front page, published on 24 November 2026: its log
- *     and its plans (lib/history.ts).
+ *     and its plans (lib/history.ts);
+ *   - the results and the laboratory arms the public store keeps from before the
+ *     ladder's protocol, which the pages that list them mark History and link
+ *     here;
+ *   - the two lines about the toy the front page carried before the stage boards,
+ *     word for word.
  *
  * Every heading and anchor names its section by what it holds, never by a date
  * (the author, 2026-11-30); the dates stay in the sections' text.
@@ -48,6 +61,8 @@ export default async function HistoryPage() {
     ["board", t("boardTitle")],
     ["showcase", t("showcaseTitle")],
     ["annotation-first-front-page", t("annotationFirstTitle")],
+    ["results-before-the-ladder", t("keptResultsTitle")],
+    ["toy-lines-before-the-boards", t("toyLinesTitle")],
   ];
 
   return (
@@ -233,6 +248,68 @@ export default async function HistoryPage() {
             <p className="mt-4 text-[13px] italic text-[var(--muted)]">{t("annotationFirstPlansSuperseded")}</p>
           </div>
         </div>
+      </section>
+
+      {/* 5. The results and the laboratory arms kept from before the ladder's protocol. */}
+      <section id="results-before-the-ladder" aria-labelledby="history-results-before-the-ladder" className={SECTION}>
+        <h2 id="history-results-before-the-ladder" className={SECTION_TITLE}>
+          {t("keptResultsTitle")}
+        </h2>
+        <p className={`mt-5 ${PROSE}`}>
+          {t("keptResultsBody", {
+            results: RESULTS_BEFORE_THE_LADDER.count,
+            window: RESULTS_BEFORE_THE_LADDER.windowLabel,
+            first: day.format(new Date(`${RESULTS_BEFORE_THE_LADDER.firstDay}T00:00:00Z`)),
+            last: day.format(new Date(`${RESULTS_BEFORE_THE_LADDER.lastDay}T00:00:00Z`)),
+            arms: LABORATORY_ARMS_BEFORE_THE_LADDER.size,
+          })}
+        </p>
+        <p className={`mt-4 ${PROSE}`}>{t("keptResultsMarked")}</p>
+        <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-[14px]">
+          <Link href={`/${locale}/instrument/evaluation/${RESULTS_BEFORE_THE_LADDER.windowId}`} className={LINK}>
+            {t("keptResultsWindow", { window: RESULTS_BEFORE_THE_LADDER.windowLabel })}
+          </Link>
+          <Link href={`/${locale}/instrument/embeddings`} className={LINK}>
+            {t("keptResultsArms")}
+          </Link>
+        </p>
+      </section>
+
+      {/* 6. The two lines about the toy the front page carried before the stage boards. */}
+      <section id="toy-lines-before-the-boards" aria-labelledby="history-toy-lines-before-the-boards" className={SECTION}>
+        <h2 id="history-toy-lines-before-the-boards" className={SECTION_TITLE}>
+          {t("toyLinesTitle")}
+        </h2>
+        <p className={`mt-5 ${PROSE}`}>
+          {t.rich("toyLinesIntro", {
+            from: day.format(new Date(`${TOY_LINES_BEFORE_THE_BOARDS.from}T00:00:00Z`)),
+            revision: shortRevision(TOY_LINES_BEFORE_THE_BOARDS.revision),
+            link: (chunks) => (
+              <a
+                href={revisionUrl(TOY_LINES_BEFORE_THE_BOARDS.revision)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`${LINK} font-mono text-[0.92em]`}
+              >
+                {chunks}
+              </a>
+            ),
+          })}
+        </p>
+        <dl className="mt-6 max-w-[44rem] space-y-5">
+          <div>
+            <dt className="text-[14px] font-semibold text-[var(--foreground)]">{t("toyLinesNext")}</dt>
+            <dd className="mt-2 border-l-2 border-[var(--border-strong)] pl-4 font-serif text-[15px] leading-relaxed text-[var(--muted)]">
+              {inLocale(TOY_LINES_BEFORE_THE_BOARDS.next, locale)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[14px] font-semibold text-[var(--foreground)]">{t("toyLinesLatest")}</dt>
+            <dd className="mt-2 border-l-2 border-[var(--border-strong)] pl-4 font-serif text-[15px] leading-relaxed text-[var(--muted)]">
+              {inLocale(TOY_LINES_BEFORE_THE_BOARDS.latest, locale)}
+            </dd>
+          </div>
+        </dl>
       </section>
 
       <nav aria-label={t("backLabel")} className="mt-16 border-t border-[var(--border)] pt-8">

@@ -87,7 +87,11 @@ describe("the rung manifest", () => {
       if (rung.toy.state !== "not_started") {
         expect(rung.builtBy.length, `${rung.concept} is read before it is built`).toBeGreaterThan(0);
         const stages = toyStages(rung);
-        expect(stages.length, `${rung.concept} names no stage`).toBeGreaterThan(0);
+        // A rung read outside the driver's stages names none, and its note says how it was read.
+        if (stages.length === 0) {
+          expect(rung.toy.state, `${rung.concept} runs in no stage`).toBe("read");
+          expect(rung.toy.note, `${rung.concept} names no stage and no note`).toBeTruthy();
+        }
         expect(stages.every((s) => s.trim().length > 0), `${rung.concept} names an empty stage`).toBe(true);
         expect(new Set(stages).size, `${rung.concept} names a stage twice`).toBe(stages.length);
       }
@@ -127,12 +131,22 @@ describe("the rung manifest", () => {
     expect(runningRungs.every((r) => toyStages(r).includes(running.stage))).toBe(true);
   });
 
-  it("names a last stage read that came after the reported one and read some rung", () => {
-    const { latest, stage } = LADDER_STATUS.toyReading;
-    if (!latest) return;
-    expect(latest.stage).not.toBe(stage);
-    expect(rungsReadIn(rungs, latest.stage).length, latest.stage).toBeGreaterThan(0);
-    expect(latest.revision).toMatch(/^[0-9a-f]{40}$/);
+  it("names a note only where a rung carries one, and carries one only where it is named", () => {
+    // A rung read outside the driver's stages names no stage and carries a note that says
+    // how it was read. No rung carries one now: the heads, which did, were read by S10 and
+    // S10b, and the line from before the boards is kept on the history page. The mechanism
+    // stays for the next rung that needs it, so the two sides are checked against each
+    // other rather than against a rung, which a later reading would make false again.
+    const named = rungs.filter((r) => r.toy.note).map((r) => r.toy.note!);
+    for (const [name, catalogue] of CATALOGUES) {
+      const ladder = (catalogue as { ladder?: { notes?: Record<string, string> } }).ladder;
+      const notes = Object.keys(ladder?.notes ?? {});
+      expect(notes.filter((n) => !named.includes(n)), `${name}: notes no rung names`).toEqual([]);
+      for (const note of named) expect(notes, `${name}: ${note}`).toContain(note);
+    }
+    for (const r of rungs.filter((x) => x.toy.note)) {
+      expect(toyStages(r), `${r.concept} carries a note and a stage`).toEqual([]);
+    }
   });
 
   it("names the version of the semantic model the platform pins", () => {
@@ -179,14 +193,36 @@ describe("the front page's words", () => {
       const quiet = t("ladder.summary", { ...counts, running: 0 });
       expect(quiet, name).not.toContain("0");
       expect(t("ladder.summary", { ...counts, running: 2 }), name).toContain("2");
-      const rung = t("landing.read.latestRung", { position: "12b", name: "segment" });
-      const latest = t.markup("landing.read.latest", {
-        stage: "S9b",
-        rungs: rung,
-        revision: "5878972",
-        link: (chunks: string) => `[${chunks}]`,
+      const summary = t("landing.read.stageBoard.summary", {
+        stage: "S6",
+        first: "0",
+        last: "8",
+        window: "211->227",
+        readings: 78,
+        comparisons: 42,
+        for: 11,
+        against: 12,
+        underpowered: 17,
+        belowEffect: 2,
+        refusals: 14,
       });
-      for (const part of ["S9b", "12b", "segment", "[5878972]"]) expect(latest, `${name}: ${part}`).toContain(part);
+      for (const part of ["S6", "0", "8", "211->227", "78", "42", "11", "12", "17", "14"]) {
+        expect(summary, `${name}: ${part}`).toContain(part);
+      }
+      for (const key of ["ranStage", "ranFollowUp"]) {
+        const ran = t.markup(`landing.read.stageBoard.${key}`, {
+          stage: "S6",
+          revision: "63529a5",
+          link: (chunks: string) => `[${chunks}]`,
+        });
+        expect(ran, `${name}: ${key}`).toContain("[63529a5]");
+      }
+      expect(t("landing.read.stageBoard.columns.all", { n: 3516 }), name).toMatch(/3[,.\u00a0\u202f]?516/);
+      expect(t("landing.read.stageBoard.link", { stage: "S6", comparisons: "42" }), name).toContain("S6");
+      for (const role of ["ours", "calibratedMaximum", "coverageGuarantee"]) {
+        expect(resolves(catalogue, `landing.read.stageBoard.roles.${role}`), `${name}: ${role}`).toBe(true);
+      }
+      // The plan as develop states it: the deploy's builds, then the stages that read them.
       const build = t("landing.next.build");
       for (const part of ["19", "12c", "11b"]) expect(build, `${name}: ${part}`).toContain(part);
       const toy = t("landing.next.toy");
