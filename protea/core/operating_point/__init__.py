@@ -58,7 +58,7 @@ THRESHOLD_DOCUMENT_VERSION = "1"
 #: fits a reading joins this tuple in the pull request that adds it: a transport
 #: diagnostic's threshold, a reading's or a regime calibration's, the calibrated
 #: maximum's, the own-annotation ranker's, the trees over the sources' and the stratum
-#: mixture's.
+#: mixture's and the router's.
 DECLARING_WEIGHT_KINDS: tuple[str, ...] = (
     "operating_threshold",
     "regime_calibration",
@@ -66,6 +66,7 @@ DECLARING_WEIGHT_KINDS: tuple[str, ...] = (
     "own_annotation_ranker",
     "reranker_over_sources",
     "stratum_mixture_weights",
+    "stratum_router_weights",
 )
 
 

@@ -124,6 +124,7 @@ from protea.core.operations.fit_own_annotation_ranker import (
 from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
 from protea.core.operations.fit_reranker_over_sources import FitRerankerOverSourcesOperation
 from protea.core.operations.fit_stratum_mixture import FitStratumMixtureOperation
+from protea.core.operations.fit_stratum_router import FitStratumRouterOperation
 from protea.core.operations.generate_evaluation_set import GenerateEvaluationSetOperation
 from protea.core.operations.ingest_method_predictions import (
     IngestMethodPredictionsOperation,
@@ -616,6 +617,7 @@ _METHOD: tuple[_Row, ...] = (
     # The stratum mixture (rung 13, routing by stratum), before the recipe's last step.
     (FitStratumMixtureOperation, replace(_CALIBRATION, implements=("stratum_mixture",))),
     (ApplyStratumMixtureOperation, replace(_CALIBRATION, implements=("stratum_mixture",))),
+    (FitStratumRouterOperation, replace(_CALIBRATION, implements=("stratum_router",))),
     (ApplyCoverageGuaranteeOperation, replace(_CALIBRATION, implements=("coverage_guarantee",))),
     # Rung 9, the own-annotation ranker: fitted here on the fitting windows, nested in the
     # shared folds; applied by the method runtime image from its bundle (ADR-D70).
