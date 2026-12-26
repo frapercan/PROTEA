@@ -179,9 +179,43 @@ def fit_router(
     Rows of no mass are dropped: the evaluator's estimator reads nothing of them, so they can
     only teach the router to spend effort where no score follows.
     """
-    import lightgbm as lgb
-
     shape = shape or RouterShape()
+    rows = _rows_that_can_teach(members, probabilities, labels, mass, folds)
+    # The columns are named in the model itself, so a stored model describes what it reads and
+    # an apply can refuse one whose columns are not this fit's members in this fit's order.
+    named = list(column_names(tuple(members)))
+    models: dict[int, Any] = {}
+    counts: dict[int, int] = {}
+    for fold in sorted(int(x) for x in np.unique(rows.folds)):
+        elsewhere = rows.folds != fold
+        if not elsewhere.any():
+            raise RouterUnfittable(f"fold {fold} is the only fold, so nothing is out of fold")
+        if len(np.unique(rows.labels[elsewhere])) < 2:
+            raise RouterUnfittable(f"the rows outside fold {fold} are of one class only")
+        models[fold] = _trained(shape, named, rows, elsewhere)
+        counts[fold] = int(elsewhere.sum())
+    full = _trained(shape, named, rows, None)
+    return RouterFit(tuple(members), shape, models, counts, full, int(len(rows.labels)))
+
+
+@dataclass(frozen=True)
+class _Teaching:
+    """The rows a router can learn from: those carrying information accretion, and nothing else."""
+
+    columns: np.ndarray
+    labels: np.ndarray
+    mass: np.ndarray
+    folds: np.ndarray
+
+
+def _rows_that_can_teach(
+    members: tuple[str, ...],
+    probabilities: np.ndarray,
+    labels: np.ndarray,
+    mass: np.ndarray,
+    folds: np.ndarray,
+) -> _Teaching:
+    """The fit's rows, checked, with the massless ones dropped."""
     if len(members) != probabilities.shape[1]:
         raise RouterUnfittable(
             f"{len(members)} members against {probabilities.shape[1]} probability columns"
@@ -189,30 +223,31 @@ def fit_router(
     carries = np.asarray(mass, dtype=np.float64) > 0
     if not carries.any():
         raise RouterUnfittable("no row carries information accretion")
-    columns = features(probabilities)[carries]
-    y = np.asarray(labels)[carries]
-    w = np.asarray(mass, dtype=np.float64)[carries]
-    f = np.asarray(folds)[carries]
-    if len(np.unique(y)) < 2:
+    kept = _Teaching(
+        features(probabilities)[carries],
+        np.asarray(labels)[carries],
+        np.asarray(mass, dtype=np.float64)[carries],
+        np.asarray(folds)[carries],
+    )
+    if len(np.unique(kept.labels)) < 2:
         raise RouterUnfittable("the rows carrying mass are of one class only")
+    return kept
 
-    models: dict[int, Any] = {}
-    counts: dict[int, int] = {}
-    for fold in sorted(int(x) for x in np.unique(f)):
-        elsewhere = f != fold
-        if not elsewhere.any():
-            raise RouterUnfittable(f"fold {fold} is the only fold, so nothing is out of fold")
-        if len(np.unique(y[elsewhere])) < 2:
-            raise RouterUnfittable(f"the rows outside fold {fold} are of one class only")
-        models[fold] = lgb.train(
-            shape.parameters(),
-            lgb.Dataset(columns[elsewhere], label=y[elsewhere], weight=w[elsewhere]),
-            num_boost_round=shape.rounds,
-        )
-        counts[fold] = int(elsewhere.sum())
-    full = lgb.train(
+
+def _trained(
+    shape: RouterShape, named: list[str], rows: _Teaching, taken: np.ndarray | None
+) -> Any:
+    """One booster over ``taken`` rows, or over every row when ``taken`` is None."""
+    import lightgbm as lgb
+
+    pick = slice(None) if taken is None else taken
+    return lgb.train(
         shape.parameters(),
-        lgb.Dataset(columns, label=y, weight=w),
+        lgb.Dataset(
+            rows.columns[pick],
+            label=rows.labels[pick],
+            weight=rows.mass[pick],
+            feature_name=named,
+        ),
         num_boost_round=shape.rounds,
     )
-    return RouterFit(tuple(members), shape, models, counts, full, int(len(y)))
