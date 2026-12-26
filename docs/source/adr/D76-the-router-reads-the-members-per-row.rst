@@ -75,6 +75,26 @@ thing.
 **Rows of no mass dropped.** The evaluator's estimator reads nothing of them, so they
 can only teach the router to spend effort where no score follows.
 
+What the platform holds
+-----------------------
+
+The pure mechanism is ``protea.core.stratum_router``: the columns a row contributes (its member
+probabilities, then how many members proposed, the largest and second largest, their gap, the mean
+and the spread), a booster per fold and one over every fitting row.
+
+``fit_stratum_router`` fits it on the fitting windows. It assembles its rows through the mixture's
+own window machinery, over the same members, the same out-of-fold artifacts, the same fitting
+windows and the same fold assignment, which is the point: the two mechanisms are then read against
+each other and not against two different assemblies of the rows. The per-fold boosters make the
+out-of-fold image the threshold per cell is declared on; the booster over every fitting row is what
+an apply reads, because a window the fit never saw has no fold and so none of the per-fold models
+is the right one for its rows.
+
+Two guards are worth naming. The boosters name their columns, so a stored model describes what it
+reads and an apply refuses one whose columns are not that fit's members in that fit's order. And a
+cluster stage's fit is refused rather than accepted silently: there is no cluster script for the
+router, so reading one back would hold it to an export no script wrote.
+
 Consequences
 ------------
 

@@ -7,9 +7,23 @@
 - **The router**, a mechanism beside the stratum mixture rather than inside it
   (`protea/core/stratum_router/`, ADR-D76). The mixture weights the members per stratum, so it
   answers every row of a stratum alike; the router reads a row's whole member vector and the shape
-  of that vector, one model per fold, trained against the label with the information accretion as
-  the row's weight. Nothing is wired to an operation yet and no behaviour changes: the modules are
-  pure and nothing calls them.
+  of that vector, one booster per fold for the out-of-fold image a threshold is declared on and one
+  over every fitting row for an apply, trained against the label with the information accretion as
+  the row's weight.
+
+  `fit_stratum_router` fits it on the fitting windows, assembling its rows through the mixture's own
+  window machinery over the same members, artifacts, windows and fold assignment, so the two
+  mechanisms are read against each other and not against two different assemblies of the rows. The
+  boosters are stored as LightGBM model text under their own sha256 and name their columns, the
+  members followed by the shape of their vector, so an apply can refuse a model that does not read
+  that fit's members in that fit's order. `export_inputs` is supported; a cluster stage's fit is
+  refused, since there is no cluster script for the router. The weights kind is
+  `stratum_router_weights`, and its fitted method is `stratum-router`.
+
+  Nothing existing changes behaviour. The mixture's fit context now takes the payload of a fit over
+  members (`OverMembersPayload`, the new shared base) and the two steps that are the mixture's own,
+  its fit and its table header, take the weighting as an argument from the caller that holds the
+  concrete payload.
 
   Why a second mechanism and not a third `weighting`: `simplex` and `one_member_per_stratum` both
   produce weights per stratum and the apply multiplies by them, while a router produces no weights.
