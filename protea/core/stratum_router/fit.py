@@ -1,0 +1,198 @@
+"""The router fitted over the members' calibrated probabilities, out of fold.
+
+The mixture mixes: its score is ``sum_m w[S(p, a), m] * c_m(p, t)``, one weight vector per
+stratum, applied to every row of that stratum alike. The router does not mix. It reads the
+whole vector ``c(p, t)`` of a row and answers with a probability, so two rows of the same
+stratum can be answered from different members.
+
+Why a second mechanism rather than a third ``weighting``: the mixture's weightings
+(``simplex``, ``one_member_per_stratum``) both produce weights per stratum, and the apply
+multiplies by them. A router produces no weights, so it cannot be expressed in that contract,
+and pretending otherwise would have made the apply lie about what it did.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+
+
+class RouterUnfittable(ValueError):
+    """The rows cannot carry a router: no mass, one class only, or a fold with no rows."""
+
+
+#: The summaries of a row's member vector that go in beside the probabilities. A tree can
+#: only split on what it is given, and these are the shape of the vector rather than its
+#: entries: the entries say which member, the summaries say what kind of row it is.
+SHAPE_COLUMNS: tuple[str, ...] = (
+    "members_proposing",
+    "largest",
+    "second_largest",
+    "gap_between_the_two_largest",
+    "mean_probability",
+    "spread_of_probabilities",
+)
+
+
+@dataclass(frozen=True)
+class RouterShape:
+    """What the router is trained on and how hard it is allowed to try.
+
+    The defaults are the values the measurement of 2026-12-26 used, and they are here as
+    named fields rather than constants in the code so a fit can state what it chose and a
+    later fit can choose otherwise without an edit.
+    """
+
+    rounds: int = 200
+    learning_rate: float = 0.08
+    leaves: int = 63
+    minimum_rows_per_leaf: int = 200
+    feature_fraction: float = 0.9
+    bagging_fraction: float = 0.8
+    seed: int = 20261226
+    threads: int = 8
+
+    def parameters(self) -> dict[str, Any]:
+        return {
+            "objective": "binary",
+            "learning_rate": self.learning_rate,
+            "num_leaves": self.leaves,
+            "min_data_in_leaf": self.minimum_rows_per_leaf,
+            "feature_fraction": self.feature_fraction,
+            "bagging_fraction": self.bagging_fraction,
+            "bagging_freq": 1,
+            "verbose": -1,
+            "num_threads": self.threads,
+            "seed": self.seed,
+        }
+
+
+def features(probabilities: np.ndarray) -> np.ndarray:
+    """A row's member probabilities followed by :data:`SHAPE_COLUMNS`.
+
+    ``probabilities`` is ``(rows, members)`` and the answer is
+    ``(rows, members + len(SHAPE_COLUMNS))``, the members first and in their given order, so
+    a fitted router's column order is the members' order and nothing has to be remembered
+    beside it.
+    """
+    if probabilities.ndim != 2 or probabilities.shape[1] == 0:
+        raise RouterUnfittable(f"probabilities must be (rows, members), got {probabilities.shape}")
+    p = np.asarray(probabilities, dtype=np.float32)
+    ordered = np.sort(p, axis=1)
+    largest = ordered[:, -1:]
+    second = ordered[:, -2:-1] if p.shape[1] > 1 else np.zeros_like(largest)
+    return np.hstack(
+        [
+            p,
+            (p > 0).sum(axis=1, keepdims=True).astype(np.float32),
+            largest,
+            second,
+            largest - second,
+            p.mean(axis=1, keepdims=True),
+            p.std(axis=1, keepdims=True),
+        ]
+    )
+
+
+def column_names(members: tuple[str, ...]) -> tuple[str, ...]:
+    """The fitted router's columns, in order: the members, then the shape."""
+    return tuple(members) + SHAPE_COLUMNS
+
+
+@dataclass(frozen=True)
+class RouterFit:
+    """One model per fold and the record of what was fitted.
+
+    ``models`` is keyed by the fold it did NOT see, so scoring a row of fold ``f`` with
+    ``models[f]`` is out of fold by construction and cannot be got wrong by indexing.
+    """
+
+    members: tuple[str, ...]
+    shape: RouterShape
+    models: dict[int, Any] = field(repr=False, default_factory=dict)
+    rows_per_fold: dict[int, int] = field(default_factory=dict)
+
+    def out_of_fold(self, probabilities: np.ndarray, folds: np.ndarray) -> np.ndarray:
+        """Every row scored by the model that did not see its fold."""
+        columns = features(probabilities)
+        scores = np.zeros(len(folds), dtype=np.float64)
+        for fold, model in self.models.items():
+            mine = folds == fold
+            if mine.any():
+                scores[mine] = model.predict(columns[mine])
+        return scores
+
+    def record(self) -> dict[str, Any]:
+        return {
+            "members": list(self.members),
+            "columns": list(column_names(self.members)),
+            "folds": sorted(self.models),
+            "rows_per_fold": {str(k): v for k, v in sorted(self.rows_per_fold.items())},
+            "shape": {
+                "rounds": self.shape.rounds,
+                "learning_rate": self.shape.learning_rate,
+                "leaves": self.shape.leaves,
+                "minimum_rows_per_leaf": self.shape.minimum_rows_per_leaf,
+                "feature_fraction": self.shape.feature_fraction,
+                "bagging_fraction": self.shape.bagging_fraction,
+                "seed": self.shape.seed,
+            },
+        }
+
+
+def fit_router(
+    members: tuple[str, ...],
+    probabilities: np.ndarray,
+    labels: np.ndarray,
+    mass: np.ndarray,
+    folds: np.ndarray,
+    *,
+    shape: RouterShape | None = None,
+) -> RouterFit:
+    """A model per fold, each fitted on the other folds' rows.
+
+    The target is the LABEL, weighted by the row's information accretion, and not which
+    member happens to be best on the row. That is a measurement and not a preference: of the
+    rules read on 2026-12-26, the one that identified the best member most often (24.5 % of
+    rows against the best single member's 8.4 %) scored the worst of all, 0.2140 against
+    0.4189, because a wrong pick toward a member that emits almost nothing destroys recall
+    while a wrong pick toward the strongest member is usually only slightly wrong. A router
+    aimed at the member is aimed at the wrong thing.
+
+    Rows of no mass are dropped: the evaluator's estimator reads nothing of them, so they can
+    only teach the router to spend effort where no score follows.
+    """
+    import lightgbm as lgb
+
+    shape = shape or RouterShape()
+    if len(members) != probabilities.shape[1]:
+        raise RouterUnfittable(
+            f"{len(members)} members against {probabilities.shape[1]} probability columns"
+        )
+    carries = np.asarray(mass, dtype=np.float64) > 0
+    if not carries.any():
+        raise RouterUnfittable("no row carries information accretion")
+    columns = features(probabilities)[carries]
+    y = np.asarray(labels)[carries]
+    w = np.asarray(mass, dtype=np.float64)[carries]
+    f = np.asarray(folds)[carries]
+    if len(np.unique(y)) < 2:
+        raise RouterUnfittable("the rows carrying mass are of one class only")
+
+    models: dict[int, Any] = {}
+    counts: dict[int, int] = {}
+    for fold in sorted(int(x) for x in np.unique(f)):
+        elsewhere = f != fold
+        if not elsewhere.any():
+            raise RouterUnfittable(f"fold {fold} is the only fold, so nothing is out of fold")
+        if len(np.unique(y[elsewhere])) < 2:
+            raise RouterUnfittable(f"the rows outside fold {fold} are of one class only")
+        models[fold] = lgb.train(
+            shape.parameters(),
+            lgb.Dataset(columns[elsewhere], label=y[elsewhere], weight=w[elsewhere]),
+            num_boost_round=shape.rounds,
+        )
+        counts[fold] = int(elsewhere.sum())
+    return RouterFit(tuple(members), shape, models, counts)

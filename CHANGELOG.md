@@ -1,5 +1,26 @@
 # Changelog
 
+### Added
+
+- **The router**, a mechanism beside the stratum mixture rather than inside it
+  (`protea/core/stratum_router/`, ADR-D76). The mixture weights the members per stratum, so it
+  answers every row of a stratum alike; the router reads a row's whole member vector and the shape
+  of that vector, one model per fold, trained against the label with the information accretion as
+  the row's weight. Nothing is wired to an operation yet and no behaviour changes: the modules are
+  pure and nothing calls them.
+
+  Why a second mechanism and not a third `weighting`: `simplex` and `one_member_per_stratum` both
+  produce weights per stratum and the apply multiplies by them, while a router produces no weights.
+
+  Measured, and the figures are NOT an `f_micro_w` headline: they pool every row of a window rather
+  than scoring nine cells and averaging. Out of fold on the three fitting windows the router is
+  +0.0897 against always taking the strongest member; trained on 160 -> 194 and 177 -> 205 and read
+  on 194 -> 211, a window it never saw and with no sequence group shared, +0.0885. Five folds of
+  five positive in both. What motivates it: the whole mixture is worth +0.0035 over its dominant
+  member alone, the per-protein oracle over the same five members is 0.4849 against the mixture's
+  0.4223 and over thirteen members 0.5424, while mixing those thirteen moves the mixture by +0.0008.
+  Members that add nothing to a mixture nearly double the ceiling of a router.
+
 ## Unreleased
 
 ### Behaviour changes

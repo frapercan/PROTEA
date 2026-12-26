@@ -1,0 +1,109 @@
+The router reads the members per row, where the mixture weights them per stratum
+================================================================================
+
+Status
+------
+
+Proposed. 2026-12-26. Waiting for the author's word on whether the mechanism is
+deployed and, separately, on whether it is ever read on the selection frame.
+
+Context
+-------
+
+The champion is a stratum mixture over five calibrated members. Its score of a
+``(protein, term)`` is ``sum_m w[S(p, a), m] * c_m(p, t)``: one weight vector per
+stratum, where a stratum is the knowledge class and aspect, then the identity band
+of the closest truth member, then the length band. The weights are on the simplex
+and fitted out of fold on the three fitting windows.
+
+Measured on the validation frame, that whole apparatus -- four levels of
+stratification, 178 strata, a fitted simplex per stratum -- is worth **+0.0035**
+over its own dominant member read alone, with a 95 % interval of
+``[+0.0013, +0.0056]`` over 2,000 paired replicates. The gain is not spread evenly.
+It is the cells where the target already had an annotation of the aspect: LK/BPO
+``+0.0097`` and LK/MFO ``+0.0049`` exclude zero. In two of the three cells where the
+target had no prior annotation of the aspect, **the dominant member alone reads
+higher than the mixture**: PK/BPO ``0.1948`` against ``0.1940`` and PK/CCO ``0.3375``
+against ``0.3361``.
+
+The weights are not the reason. Mass weighted over the deepest strata, the
+champion's simplex already gives ``trees_over_sources`` between ``0.8549`` and
+``0.9303`` in every one of the nine cells, so it is not mis-weighted in any gross
+sense; the residual tenth is spread over members that read 0.03 to 0.05 below it in
+exactly those cells, and a simplex fitted out of fold does not walk all the way to a
+corner.
+
+What the measurements say instead is that one weight vector cannot answer two rows
+of one stratum differently, and the rows of one stratum disagree:
+
+* the per-protein oracle over the same five members reads ``0.4849`` against the
+  mixture's ``0.4223``, and over thirteen members ``0.5424``;
+* mixing those same thirteen instead of five moves the mixture by ``+0.0008``,
+  nothing, so **members that add nothing to a mixture nearly double the ceiling of a
+  router**;
+* the oracle picks the strongest member, the trees at ``0.4189``, on 8.4 % of
+  proteins, and ``own_annotations`` at ``0.3415`` on 22.6 %;
+* the two members that read HIGHEST after the trees, the weighted vote at ``0.3998``
+  and the consensus at ``0.3958``, are picked LEAST of the thirteen, 3.9 % and
+  2.4 %, because a combination of sources is a good average and therefore almost
+  never the uniquely best answer on one protein.
+
+That last line is the shape of the problem. Collapsing sources into a score buys the
+average and spends the per-protein distinctness the ceiling is made of.
+
+Decision
+--------
+
+Add the **router** as a mechanism of its own, beside the mixture rather than inside
+it: one model per fold over a row's whole member vector and the shape of that vector,
+trained against the label with the row's information accretion as its weight.
+
+Three choices inside that, each measured rather than preferred.
+
+**Not a third weighting.** ``simplex`` and ``one_member_per_stratum`` both produce
+weights per stratum and the apply multiplies by them. A router produces no weights,
+so it cannot be expressed in that contract without the apply lying about what it did.
+
+**Trained against the label, not against which member is best.** Of the
+parameter-free rules read on the same frame, the one that identified the oracle's
+member most often -- 24.5 % of rows against the strongest member's 8.4 % -- scored
+the worst of all, ``0.2140`` against ``0.4189``. A wrong pick toward a member that
+emits almost nothing destroys recall; a wrong pick toward the strongest member is
+usually only slightly wrong. A router aimed at the member is aimed at the wrong
+thing.
+
+**Rows of no mass dropped.** The evaluator's estimator reads nothing of them, so they
+can only teach the router to spend effort where no score follows.
+
+Consequences
+------------
+
+On the three fitting windows, out of fold on the champion's own fold assignment, the
+router is **+0.0897** against always taking the strongest member and ``+0.0318``
+against the maximum over the members, positive in five folds of five, range
+``+0.0828`` to ``+0.0971``. Trained on 160 -> 194 and 177 -> 205 only and read on
+194 -> 211, a window it never saw, with the fold discipline kept on top so no sequence
+group was shared, **+0.0885**, positive in five groups of five. The two designs hide
+different things and agree to the third decimal, so the gain is not an artefact of
+the fold split.
+
+Three things this record does not claim, and they travel with every number in it.
+
+Those figures pool every row of a window rather than scoring nine cells and
+averaging, and the population differs, which is why the trees read ``0.3063`` there
+and ``0.4189`` on the validation frame. **They are not an** ``f_micro_w`` **headline
+and must never be set beside one.**
+
+194 -> 211 is a fitting window. What replicates is travel between fitting windows,
+not arrival at the selection frame. This session has one case the other way already:
+our own segment encoder was ``+0.0015`` on 211 -> 227 and ``-0.0007`` across the three
+fitting windows, so a single frame has been wrong here before.
+
+And the ceiling is a ceiling. The oracle picks with the truth in hand, so ``0.5424``
+bounds what a router could collect and says nothing about what one can learn. The
+part that is established is narrower and sufficient for a deployment to be worth
+discussing: the gap is routing rather than membership or weighting, and a router
+recovers a substantial part of it on windows it has not seen.
+
+Reading the router on 211 -> 227 spends the selection frame and is a separate
+decision from landing the mechanism. Nothing here presumes it.
