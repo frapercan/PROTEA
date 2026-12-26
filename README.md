@@ -72,7 +72,7 @@ The published ways of transferring GO terms between proteins are reproduced insi
 | **Embeddings** | ESMC, ProstT5, and ESM2 backends via GPU workers; stored as pgvector `VECTOR` columns |
 | **GO prediction** | KNN transfer (FAISS IVFFlat / numpy) with optional NW/SW alignment and taxonomic features |
 | **Learning-to-rank** | LightGBM rerankers trained on dated GOA windows (LambdaRank + IA weighting, per-tier NK/LK/PK models); import-by-reference from `protea-reranker-lab` via `POST /reranker-models/import-by-reference` |
-| **CAFA evaluation** | Benchmark pipeline with `cafaeval` integration, Fmax + IA-weighted scoring, per-aspect (BPO/MFO/CCO) results, NK/LK/PK tier breakdown with CI bands (PR #451) |
+| **Evaluation** | Benchmark pipeline with `cafaeval` integration; the protein-centred maximum F-measure, unweighted and information-accretion weighted, each named by its own field, with coverage beside it; per-aspect (BPO/MFO/CCO) results, NK/LK/PK tier breakdown with CI bands (PR #451) |
 | **Dataset export** | `POST /datasets` dispatches `export_research_dataset`; parallelised pair-feature compute with persistent alignment cache (PR #421); `/datasets` registry view in the web UI (PR #453) |
 | **Reranker UI** | Import-by-reference dialog, compute-embeddings dialog, feature-schema SHA + manifest SHA provenance on collapsed cards (PR #452, #455); reranker-features toggle on the annotation page (PR #444) |
 | **Job queue** | RabbitMQ-backed, 10 queues (ingestion, embeddings, predictions, evaluations, training), full audit trail per job |
