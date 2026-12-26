@@ -1,10 +1,14 @@
 """Storing a fitted booster's model text in the calibration store, under its own sha256.
 
-Two operations fit gradient-boosted trees and store them the same way: the reranker over
-sources, and the router over the stratum mixture's members. The key is the model text's own
-digest, so a rebuild that produces the same model writes the same key and the store keeps one
-copy; and the entry in the weights document carries that digest, so an apply can verify what it
-loaded is what the fit wrote.
+Two operations store their boosters through this helper: the reranker over sources and the
+router over the stratum mixture's members. The key is the model text's own digest, so a rebuild
+that produces the same model writes the same key and the store keeps one copy; and the entry in
+the weights document carries that digest, so an apply can verify what it loaded is what the fit
+wrote.
+
+A third copy of the same few lines is still private to ``fit_own_annotation_ranker``, which this
+change did not move because nothing in it needed touching. It is the copy that would drift, and
+migrating it is a cleanup of its own rather than part of adding the router.
 """
 
 from __future__ import annotations

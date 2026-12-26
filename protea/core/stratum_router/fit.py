@@ -26,8 +26,12 @@ class RouterUnfittable(ValueError):
 #: The summaries of a row's member vector that go in beside the probabilities. A tree can
 #: only split on what it is given, and these are the shape of the vector rather than its
 #: entries: the entries say which member, the summaries say what kind of row it is.
+#:
+#: The first is counted and NOT named "members proposing", because the side-by-side fills a
+#: member's absent row with 0 and an isotonic calibration emits exact zeros for a block with no
+#: positive label, so a zero is two different things and this column cannot tell them apart.
 SHAPE_COLUMNS: tuple[str, ...] = (
-    "members_proposing",
+    "probabilities_above_zero",
     "largest",
     "second_largest",
     "gap_between_the_two_largest",
@@ -97,7 +101,17 @@ def features(probabilities: np.ndarray) -> np.ndarray:
 
 
 def column_names(members: tuple[str, ...]) -> tuple[str, ...]:
-    """The fitted router's columns, in order: the members, then the shape."""
+    """The fitted router's columns, in order: the members, then the shape.
+
+    A member whose label is one of :data:`SHAPE_COLUMNS` is refused here by name. LightGBM
+    refuses a repeated feature name itself, but with a message that does not say which member
+    collided, and it would escape as a library error rather than as a refusal of the fit.
+    """
+    collide = sorted(set(members) & set(SHAPE_COLUMNS))
+    if collide:
+        raise RouterUnfittable(
+            f"member label(s) {collide} are also names of the shape columns {list(SHAPE_COLUMNS)}"
+        )
     return tuple(members) + SHAPE_COLUMNS
 
 
@@ -118,7 +132,7 @@ class RouterFit:
     members: tuple[str, ...]
     shape: RouterShape
     models: dict[int, Any] = field(repr=False, default_factory=dict)
-    rows_per_fold: dict[int, int] = field(default_factory=dict)
+    rows_trained_per_fold: dict[int, int] = field(default_factory=dict)
     full: Any = field(repr=False, default=None)
     rows_in_full: int = 0
 
@@ -129,13 +143,26 @@ class RouterFit:
         return np.asarray(self.full.predict(features(probabilities)), dtype=np.float64)
 
     def out_of_fold(self, probabilities: np.ndarray, folds: np.ndarray) -> np.ndarray:
-        """Every row scored by the model that did not see its fold."""
+        """Every row scored by the model that did not see its fold.
+
+        A row whose fold carries no model is REFUSED, not scored 0. The fit builds a model for
+        every fold its rows fall in, so a fold without one means the rows asked about are not the
+        rows fitted; filling it with a constant would put a fabricated fifth of the image into the
+        registered out-of-fold artifact and into the threshold declared from it.
+        """
         columns = features(probabilities)
-        scores = np.zeros(len(folds), dtype=np.float64)
+        scores = np.full(len(folds), np.nan, dtype=np.float64)
         for fold, model in self.models.items():
             mine = folds == fold
             if mine.any():
                 scores[mine] = model.predict(columns[mine])
+        missing = np.isnan(scores)
+        if missing.any():
+            absent = sorted({int(f) for f in np.asarray(folds)[missing]})
+            raise RouterUnfittable(
+                f"folds {absent} carry no model, so {int(missing.sum())} row(s) have no "
+                f"out-of-fold score; this fit holds models for {sorted(self.models)}"
+            )
         return scores
 
     def record(self) -> dict[str, Any]:
@@ -143,7 +170,9 @@ class RouterFit:
             "members": list(self.members),
             "columns": list(column_names(self.members)),
             "folds": sorted(self.models),
-            "rows_per_fold": {str(k): v for k, v in sorted(self.rows_per_fold.items())},
+            "rows_trained_per_fold": {
+                str(k): v for k, v in sorted(self.rows_trained_per_fold.items())
+            },
             "rows_in_full": self.rows_in_full,
             "shape": {
                 "rounds": self.shape.rounds,
@@ -193,7 +222,7 @@ def fit_router(
         if len(np.unique(rows.labels[elsewhere])) < 2:
             raise RouterUnfittable(f"the rows outside fold {fold} are of one class only")
         models[fold] = _trained(shape, named, rows, elsewhere)
-        counts[fold] = int(elsewhere.sum())
+        counts[fold] = int(elsewhere.sum())  # the rows it TRAINED on, not the fold's own
     full = _trained(shape, named, rows, None)
     return RouterFit(tuple(members), shape, models, counts, full, int(len(rows.labels)))
 

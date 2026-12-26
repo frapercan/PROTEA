@@ -31,12 +31,17 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from sqlalchemy.orm import Session
 
 from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.operations import _calibration_records as records
 from protea.core.operations._boosters import stored_booster
-from protea.core.operations._calibration_fit import FitCodes, window_record
+from protea.core.operations._calibration_fit import (
+    FitCodes,
+    restored_windows,
+    window_record,
+)
 from protea.core.operations._calibration_frame import (
     CalibrationRefused,
     fit_instance,
@@ -53,7 +58,6 @@ from protea.core.operations.fit_stratum_mixture import (
     export_windows,
     member_levels,
     mixture_rows,
-    restored_windows,
 )
 from protea.core.stratum_router import RouterFit, RouterShape, RouterUnfittable, fit_router
 from protea.core.utils import contract_payload
@@ -102,12 +106,20 @@ def routed_windows(
     """
     rows = mixture_rows(session, ctx)
     inputs = rows.inputs
+    # The mixture's loss masks the mass by `fitting` before keeping the rows that carry any
+    # (protea.core.stratum_mixture.fit._fitting_rows), so a row the evaluator does not score, and
+    # a partial-knowledge term the protein already held at t0, never enters a weight solve. The
+    # router must read exactly those rows, or the two mechanisms are not read on the same ones,
+    # which is the whole reason its rows come through this context.
+    mass = np.where(
+        np.asarray(inputs.fitting, dtype=bool), np.asarray(inputs.mass, dtype=np.float64), 0.0
+    )
     try:
         fitted = fit_router(
             tuple(inputs.members),
             inputs.probabilities,
             inputs.labels,
-            inputs.mass,
+            mass,
             inputs.folds,
             shape=shape,
         )
@@ -120,9 +132,14 @@ def routed_windows(
 def boosters(store: Any, fitted: RouterFit) -> dict[str, Any]:
     """The model over every row and the per-fold models, each stored under its own sha256."""
     return {
-        "full": stored_booster(store, KIND, fitted.full, {"rows": fitted.rows_in_full}),
+        "full": stored_booster(store, KIND, fitted.full, {"rows_trained": fitted.rows_in_full}),
         "folds": [
-            stored_booster(store, KIND, model, {"fold": fold, "rows": fitted.rows_per_fold[fold]})
+            stored_booster(
+                store,
+                KIND,
+                model,
+                {"fold": fold, "rows_trained": fitted.rows_trained_per_fold[fold]},
+            )
             for fold, model in sorted(fitted.models.items())
         ],
     }
@@ -143,10 +160,11 @@ def document(
         "name": p.name,
         "th_step": records.TH_STEP,
         "description": (
-            f"Stratum router {p.name}: a booster per row over {len(p.members)} calibrated "
-            f"members, fitted out of fold on {len(ctx.fits)} fitting window(s) under fold "
-            f"assignment {instance.folds.digest[:12]}; {record['rows_in_full']:,} fitting rows; "
-            "a threshold per cell."
+            f"Stratum router {p.name}: {len(stored['folds'])} boosters out of fold and one "
+            f"over every row, reading {len(p.members)} calibrated members per row, fitted on "
+            f"{len(ctx.fits)} fitting window(s) under fold assignment "
+            f"{instance.folds.digest[:12]}; {record['rows_in_full']:,} fitting rows carrying "
+            "information accretion; a threshold per cell."
         ),
         "recipe": {
             "combination": COMBINATION,
@@ -234,7 +252,7 @@ class FitStratumRouterOperation:
             }
             stored = boosters(store, fitted)
             codes = (scored.proteins, scored.terms, scored.parts)
-            pieces = restored_windows(ctx, codes, scored.out_of_fold, root)
+            pieces = restored_windows(ctx.codes, KIND, codes, scored.out_of_fold, root)
             del scored, codes
             block = declared_thresholds(pieces, ctx.codes, root / "grids")
             artifact = artifact_of(pieces, ctx.codes, instance.folds)

@@ -9,7 +9,9 @@
   answers every row of a stratum alike; the router reads a row's whole member vector and the shape
   of that vector, one booster per fold for the out-of-fold image a threshold is declared on and one
   over every fitting row for an apply, trained against the label with the information accretion as
-  the row's weight.
+  the row's weight, masked by `fitting` exactly as the mixture's own loss masks it so both read
+  the same rows. A fold with no booster is refused rather than scored 0, and a member whose label
+  is one of the shape columns is refused by name.
 
   `fit_stratum_router` fits it on the fitting windows, assembling its rows through the mixture's own
   window machinery over the same members, artifacts, windows and fold assignment, so the two

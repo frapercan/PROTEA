@@ -76,9 +76,8 @@ from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_fit import (
     ASPECT_CODES,
     FitCodes,
-    SpilledPiece,
     WindowLookups,
-    restored_piece,
+    restored_windows,
     row_targets,
     window_record,
 )
@@ -550,34 +549,6 @@ def fit_table(
     return fitted, fitted.out_of_fold(inputs.path_of_row, inputs.folds, inputs.probabilities)
 
 
-def restored_windows(
-    ctx: MixtureContext,
-    scored: tuple[np.ndarray, np.ndarray, Sequence[WindowPart]],
-    scores: np.ndarray,
-    workdir: Path,
-) -> list[SpilledPiece]:
-    """One window at a time, its rows' out-of-fold mixed scores restored and written to a file.
-
-    ``scored`` is each stacked row's protein and term codes and each window's span. A
-    window's restored scores are written as a piece of the out-of-fold artifact to
-    ``workdir / "out_of_fold"``, as the calibrations keep theirs; nothing returned holds
-    the rows.
-    """
-    proteins, terms, parts = scored
-    pieces: list[SpilledPiece] = []
-    for part in parts:
-        window = slice(part.start, part.stop)
-        piece = restored_piece(
-            part.fit,
-            KIND,
-            ctx.codes,
-            (proteins[window], terms[window], scores[window]),
-        )
-        pieces.append(piece.spill(workdir / "out_of_fold" / str(part.fit.window.id)))
-        del piece
-    return pieces
-
-
 def table_header(
     ctx: MixtureContext,
     methods: dict[str, str | None],
@@ -740,7 +711,7 @@ class FitStratumMixtureOperation:
             # The windows read each row's codes and out-of-fold score only: they go once they
             # are restored, and the scores are evaluated and written from their files.
             codes = (scored.proteins, scored.terms, scored.parts)
-            pieces = restored_windows(ctx, codes, scored.out_of_fold, root)
+            pieces = restored_windows(ctx.codes, KIND, codes, scored.out_of_fold, root)
             del scored, codes
             block = declared_thresholds(pieces, ctx.codes, root / "grids")
             artifact = artifact_of(pieces, ctx.codes, instance.folds)

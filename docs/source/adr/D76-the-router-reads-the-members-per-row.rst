@@ -79,8 +79,11 @@ What the platform holds
 -----------------------
 
 The pure mechanism is ``protea.core.stratum_router``: the columns a row contributes (its member
-probabilities, then how many members proposed, the largest and second largest, their gap, the mean
-and the spread), a booster per fold and one over every fitting row.
+probabilities, then how many of them are above zero, the largest and second largest, their gap,
+the mean and the spread), a booster per fold and one over every fitting row. The first summary is
+counted and not called "members proposing": the side-by-side fills an absent member's row with 0
+and an isotonic calibration emits an exact 0 for a block with no positive label, so a zero is two
+different things and that column cannot tell them apart.
 
 ``fit_stratum_router`` fits it on the fitting windows. It assembles its rows through the mixture's
 own window machinery, over the same members, the same out-of-fold artifacts, the same fitting

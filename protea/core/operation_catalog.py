@@ -617,7 +617,7 @@ _METHOD: tuple[_Row, ...] = (
     # The stratum mixture (rung 13, routing by stratum), before the recipe's last step.
     (FitStratumMixtureOperation, replace(_CALIBRATION, implements=("stratum_mixture",))),
     (ApplyStratumMixtureOperation, replace(_CALIBRATION, implements=("stratum_mixture",))),
-    (FitStratumRouterOperation, replace(_CALIBRATION, implements=("stratum_router",))),
+    (FitStratumRouterOperation, _CALIBRATION),  # its concept waits (AWAITING_A_CONCEPT)
     (ApplyCoverageGuaranteeOperation, replace(_CALIBRATION, implements=("coverage_guarantee",))),
     # Rung 9, the own-annotation ranker: fitted here on the fitting windows, nested in the
     # shared folds; applied by the method runtime image from its bundle (ADR-D70).

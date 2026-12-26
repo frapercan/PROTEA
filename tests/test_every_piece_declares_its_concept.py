@@ -76,10 +76,12 @@ class TestThePlatformDeclaresItsConcepts:
         accepted with the knowledge-state data model (model 0.2.34), which its two tables,
         its loader and its readings declare. What waits is the three stores built beside the
         presence store (ADR-D75): their tables and loaders, for the three concepts proposed
-        for them, which enter the model in one names release after the version-2 train; the
-        allowance is empty again once that release declares them.
+        for them, which enter the model in one names release after the version-2 train; and the
+        router over the stratum mixture's members (ADR-D76), whose fit waits for the concept
+        proposed for it. The allowance is empty again once a names release declares them.
         """
         assert dict(AWAITING_A_CONCEPT) == {
+            "operation:fit_stratum_router": "stratum_router",
             "operation:load_observation_store": "observation_store",
             "operation:load_ontology_history": "ontology_history_store",
             "operation:load_protein_facts": "protein_facts_store",
@@ -91,6 +93,7 @@ class TestThePlatformDeclaresItsConcepts:
             "ontology_history_store",
             "protein_facts_store",
             "observation_store",
+            "stratum_router",
         }
         assert OPERATIONS_OUTSIDE_THE_MODEL == {"ping"}
 

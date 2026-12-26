@@ -70,7 +70,7 @@ def test_every_row_is_scored_by_the_model_that_did_not_see_its_fold():
     assert scored.shape == labels.shape
     assert ((scored >= 0.0) & (scored <= 1.0)).all()
     # Each fold's model was trained on the rows of the other folds and on no row of its own.
-    for fold, count in fit.rows_per_fold.items():
+    for fold, count in fit.rows_trained_per_fold.items():
         assert count == int((folds != fold).sum())
 
 
@@ -137,7 +137,7 @@ def test_the_fit_also_carries_a_model_over_every_row_for_an_apply():
     assert fit.rows_in_full == int((mass > 0).sum())
     assert fit.record()["rows_in_full"] == fit.rows_in_full
     # Every fold's model saw fewer rows than the full one, which is the whole point of both.
-    assert all(count < fit.rows_in_full for count in fit.rows_per_fold.values())
+    assert all(count < fit.rows_in_full for count in fit.rows_trained_per_fold.values())
 
     scored = fit.scores(probabilities)
     assert scored.shape == labels.shape
@@ -149,6 +149,32 @@ def test_the_fit_also_carries_a_model_over_every_row_for_an_apply():
 def test_a_fit_with_no_full_model_refuses_to_be_applied():
     probabilities, labels, mass, folds = rows()
     fit = fit_router(MEMBERS, probabilities, labels, mass, folds, shape=RouterShape(rounds=5))
-    bare = RouterFit(fit.members, fit.shape, fit.models, fit.rows_per_fold)
+    bare = RouterFit(fit.members, fit.shape, fit.models, fit.rows_trained_per_fold)
     with pytest.raises(RouterUnfittable, match="no model over every row"):
         bare.scores(probabilities)
+
+
+def test_a_fold_with_no_model_is_refused_rather_than_scored_zero():
+    """A fabricated constant would enter the registered out-of-fold image and its threshold."""
+    probabilities, labels, mass, folds = rows()
+    quiet = mass.copy()
+    quiet[folds == 4] = 0.0  # fold 4 carries no information accretion, so it gets no model
+    fit = fit_router(MEMBERS, probabilities, labels, quiet, folds, shape=RouterShape(rounds=10))
+    assert sorted(fit.models) == [0, 1, 2, 3]
+    with pytest.raises(RouterUnfittable, match="folds \\[4\\] carry no model"):
+        fit.out_of_fold(probabilities, folds)
+    # The rows it was fitted on are still scored, which is the image a threshold may use.
+    kept = folds != 4
+    scored = fit.out_of_fold(probabilities[kept], folds[kept])
+    assert scored.shape == labels[kept].shape
+    assert not np.isnan(scored).any()
+
+
+def test_a_member_named_like_a_shape_column_is_refused_by_name():
+    """LightGBM refuses a repeated feature name, but does not say which member collided."""
+    members = ("trees", "largest", "neighbour")
+    with pytest.raises(RouterUnfittable, match="largest"):
+        column_names(members)
+    probabilities, labels, mass, folds = rows(members=3)
+    with pytest.raises(RouterUnfittable, match="shape columns"):
+        fit_router(members, probabilities, labels, mass, folds, shape=RouterShape(rounds=5))

@@ -46,7 +46,9 @@ readings, ``knowledge_presence_store`` and ``knowledge_snapshot`` (ADR-D74). The
 version 2 of that design adds beside the presence store, the ontology history, protein
 facts and observation stores (ADR-D75), are declared before their names: their tables and
 loaders wait here for the three concepts proposed for them, which enter the model in one
-names release after the version-2 train.
+names release after the version-2 train. The router over the stratum mixture's members
+(ADR-D76) waits here the same way: the mechanism is measured and its operation is written,
+and its name enters the model when the author accepts it.
 """
 
 from __future__ import annotations
@@ -123,6 +125,17 @@ OPERATIONS_OUTSIDE_THE_MODEL: frozenset[str] = frozenset({"ping"})
 #: after the version-2 train of the knowledge-state data model.
 PROPOSED_CONCEPTS: Mapping[str, ProposedConcept] = MappingProxyType(
     {
+        "stratum_router": ProposedConcept(
+            name="stratum router",
+            definition=(
+                "A combiner over the same calibrated members the stratum mixture mixes, which "
+                "answers each row from that row's whole member vector and the shape of that "
+                "vector instead of from one weight vector per stratum, so two rows of one "
+                "stratum can be answered from different members. One booster per fold makes the "
+                "out-of-fold image its threshold per cell is declared on and one over every "
+                "fitting row is what an apply reads (ADR-D76)."
+            ),
+        ),
         "ontology_history_store": ProposedConcept(
             name="ontology history store",
             definition=(
@@ -165,6 +178,7 @@ OUTSIDE_THE_MODEL = "outside_the_model"
 #: loaders of the three stores ADR-D75 declares, until the names release records them.
 AWAITING_A_CONCEPT: Mapping[str, str] = MappingProxyType(
     {
+        "operation:fit_stratum_router": "stratum_router",
         "operation:load_observation_store": "observation_store",
         "operation:load_ontology_history": "ontology_history_store",
         "operation:load_protein_facts": "protein_facts_store",
