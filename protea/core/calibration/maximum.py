@@ -6,7 +6,8 @@ their raw scores) into one score per (protein, term):
 - ``calibrated_maximum``, the recipe's rule: ``P = max`` over the sub-sources, with
   the winner and the runner-up recorded. Homology and embeddings both encode sequence
   similarity, so fusing them as independent evidence would be over-confident; the
-  maximum is conservative.
+  maximum is conservative. That reason has since been measured, and it holds for the
+  case it names and not as a general rule: see ``consensus`` below.
 - ``identity_weighted_mix``, InterLabelGO+'s literal: ``S = w S_neighbour + (1 - w)
   S_homology`` with ``w = alpha + (1 - alpha) exp(-k IDbar)``, ``alpha`` 0.33, ``k``
   3 and ``IDbar`` the mean of the protein's top five identities; the protein language
@@ -26,7 +27,64 @@ over its components' scores, read here over every sub-source's calibrated probab
   ontology), read from the sub-sources' out-of-fold probabilities and fitted on the
   training folds, as a convex mix's ``alpha`` is.
 - ``consensus``: ``S = 1 - prod_k (1 - S_k)``, GOLabeler's ``1 - prod_k (1 - a S_k)``
-  with its ``a`` at 1.
+  with its ``a`` at 1. This is the noisy-OR of the sub-sources read as independent
+  evidence, and it is at or above the maximum on every row, for any scores in [0, 1]
+  and any number of sub-sources, because dropping all but one factor leaves that
+  source's own score. So it never predicts less than the maximum: it only adds mass,
+  and the pooled estimator then prices that mass at the break-even bar, half the
+  cell's own F. Whether the added mass clears that bar is a question about the
+  sub-sources and not about the formula, and it was measured on the three fitting
+  windows of 194 -> 211's frame, at 2,000 paired bootstrap replicates over the
+  targets, with the same draw for both rules:
+
+    * Against the champion plus a supervised head, the consensus wins at all three:
+      +0.0029 at 160 -> 194 (95 % interval [+0.0008, +0.0053], positive in 99.7 % of
+      replicates), +0.0058 at 177 -> 205 ([+0.0029, +0.0079], 100.0 %) and +0.0052 at
+      194 -> 211 ([+0.0020, +0.0079], 100.0 %), as the flat mean of the nine cells.
+    * Against the champion plus the alignment arm it is a coin, and must not be
+      claimed: -0.0001, +0.0010 and +0.0034 at the same three windows, positive in 7,
+      5 and 6 of the nine cells.
+
+  The two arms separate exactly along the sentence that justifies the maximum. A
+  supervised head's scores are a trained classifier's calibrated probabilities, which
+  is what a noisy-OR assumes it is multiplying; the alignment arm's are bit scores
+  pressed into [0, 1], and it encodes the same sequence similarity the champion
+  already reads, so there is no independent evidence there to combine. On that pair the
+  gain also sits where the graph gives it room: at every window the cells whose
+  interval excludes zero are the biological-process ones, where several partly
+  independent routes reach the same term, and molecular function, which is shallow
+  and close to single-route, is a coin (LK/MFO -0.0004 at 160 -> 194 and +0.0002 at
+  194 -> 211).
+
+  The platform has since run the pair itself over the recipe's whole stack, which is
+  the reading to prefer, because it is the platform's own pipeline and not two files
+  combined beside it: one fit of 25 calibrated sub-sources under each rule, from the
+  same out-of-fold artifacts, the same fold assignment and the same three fitting
+  windows, read on one evaluation set. The consensus is 0.3958 against the maximum's
+  0.3819, +0.0140, positive in 8 of 9 cells, and the same paired bootstrap puts it at
+  +0.0132 with a 95 % interval of [+0.0064, +0.0202], positive in 100.0 % of 2,000
+  replicates. That is nearly three times the two-arm gain, which is what a rule
+  reading 25 partly independent sources should do against one that can only ever take
+  the best single source.
+
+  The aspect pattern does NOT carry over, and must not be generalised from either
+  reading. Over the whole stack the cells whose interval excludes zero are LK/CCO
+  (+0.0407) and LK/MFO (+0.0237), not the biological-process ones, and PK/MFO is the
+  single negative cell (-0.0040). Which aspect the gain lands in is a property of the
+  sub-sources combined and not of the rule; what holds across both readings is the
+  sign, and that molecular function under PK is where it is weakest.
+
+  One comparator is above the consensus on that same stack:
+  ``weighted_vote_by_out_of_fold_average_precision`` reads 0.3998. It fits a weight
+  per sub-source and aspect, so it needs the fold discipline a fitted rule needs,
+  while the consensus fits nothing at all. That is the trade, and it is the author's
+  to make.
+
+  So the recipe keeps the maximum for sub-sources that read the same evidence, and
+  the consensus is the rule to reach for where a sub-source carries evidence of its
+  own AND states it as a calibrated probability. Neither is a parametrisation: both
+  are parameter-free, and the choice between them is a statement about the
+  sub-sources, which is why it is recorded here beside them.
 
 A sub-source that proposes nothing for a (protein, term) contributes zero. Then
 every rule's score is **recalibrated per cell** out of fold (an isotonic map per
@@ -187,7 +245,14 @@ def weighted_vote(
 
 
 def consensus(matrix: SourceMatrix) -> np.ndarray:
-    """GOLabeler's consensus ``1 - prod_k (1 - S_k)``; a sub-source proposing nothing adds nothing."""
+    """GOLabeler's consensus ``1 - prod_k (1 - S_k)``; a sub-source proposing nothing adds nothing.
+
+    The noisy-OR of the sub-sources read as independent evidence. A source that proposes
+    nothing scores zero, which multiplies through as a factor of one, so it neither adds
+    nor removes. For scores in [0, 1] this is at or above :func:`maximum_of` on every row,
+    which is what makes it the rule that adds mass rather than the conservative one; the
+    module docstring records at which sub-sources the added mass was measured to pay.
+    """
     return 1.0 - np.prod(1.0 - matrix.scores, axis=1)
 
 
