@@ -131,13 +131,22 @@ describe("the rung manifest", () => {
     expect(runningRungs.every((r) => toyStages(r).includes(running.stage))).toBe(true);
   });
 
-  it("names no stage for the rung-10 heads, which were read alone", () => {
-    // S8 is the stage that reads rungs 7 and 8 in version 2, heads included. The heads'
-    // earlier reading ran outside the driver's stages, so the rung names none and its
-    // note says how it was read; the old line is kept on the history page.
-    const head = rungs.find((r) => r.concept === "supervised_head")!;
-    expect(toyStages(head)).not.toContain("S8");
-    expect(head.toy.note).toBe("headsReadAlone");
+  it("names a note only where a rung carries one, and carries one only where it is named", () => {
+    // A rung read outside the driver's stages names no stage and carries a note that says
+    // how it was read. No rung carries one now: the heads, which did, were read by S10 and
+    // S10b, and the line from before the boards is kept on the history page. The mechanism
+    // stays for the next rung that needs it, so the two sides are checked against each
+    // other rather than against a rung, which a later reading would make false again.
+    const named = rungs.filter((r) => r.toy.note).map((r) => r.toy.note!);
+    for (const [name, catalogue] of CATALOGUES) {
+      const ladder = (catalogue as { ladder?: { notes?: Record<string, string> } }).ladder;
+      const notes = Object.keys(ladder?.notes ?? {});
+      expect(notes.filter((n) => !named.includes(n)), `${name}: notes no rung names`).toEqual([]);
+      for (const note of named) expect(notes, `${name}: ${note}`).toContain(note);
+    }
+    for (const r of rungs.filter((x) => x.toy.note)) {
+      expect(toyStages(r), `${r.concept} carries a note and a stage`).toEqual([]);
+    }
   });
 
   it("names the version of the semantic model the platform pins", () => {

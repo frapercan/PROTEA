@@ -3066,9 +3066,7 @@
       "notStarted": "尚未",
       "readWithoutStage": "已读取"
     },
-    "notes": {
-      "headsReadAlone": "其两个监督头在阶段成绩板之前已分别单独读取；S8 阶段在第 7 和第 8 级的版本 2 中读取它们。"
-    },
+    "notes": {},
     "families": {
       "explainable-units": "可解释单元",
       "embedding-reranker": "嵌入与重排序",

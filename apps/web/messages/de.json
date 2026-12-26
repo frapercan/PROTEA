@@ -3066,9 +3066,7 @@
       "notStarted": "noch nicht",
       "readWithoutStage": "gelesen"
     },
-    "notes": {
-      "headsReadAlone": "Ihre zwei Köpfe wurden vor den Stufentafeln jeweils einzeln gelesen; Stufe S8 liest sie in Version 2 der Sprossen 7 und 8."
-    },
+    "notes": {},
     "families": {
       "explainable-units": "erklärbare Einheiten",
       "embedding-reranker": "Embeddings und Reranker",

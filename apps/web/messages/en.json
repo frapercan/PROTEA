@@ -3065,9 +3065,7 @@
       "notStarted": "not yet",
       "readWithoutStage": "read"
     },
-    "notes": {
-      "headsReadAlone": "Its two heads were each read separately, before the stage boards; stage S8 reads them in version 2 of rungs 7 and 8."
-    },
+    "notes": {},
     "families": {
       "explainable-units": "explainable units",
       "embedding-reranker": "embeddings and re-ranker",

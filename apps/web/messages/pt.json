@@ -3066,9 +3066,7 @@
       "notStarted": "ainda não",
       "readWithoutStage": "lido"
     },
-    "notes": {
-      "headsReadAlone": "As suas duas cabeças foram lidas cada uma separadamente, antes dos quadros de etapa; a etapa S8 lê-as na versão 2 dos degraus 7 e 8."
-    },
+    "notes": {},
     "families": {
       "explainable-units": "unidades explicáveis",
       "embedding-reranker": "embeddings e reordenador",

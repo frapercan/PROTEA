@@ -3065,9 +3065,7 @@
       "notStarted": "todavía no",
       "readWithoutStage": "leído"
     },
-    "notes": {
-      "headsReadAlone": "Sus dos cabezas se leyeron cada una por separado, antes de los tableros de etapa; la etapa S8 las lee en la versión 2 de los peldaños 7 y 8."
-    },
+    "notes": {},
     "families": {
       "explainable-units": "unidades explicables",
       "embedding-reranker": "embeddings y reordenador",
