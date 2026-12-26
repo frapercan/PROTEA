@@ -29,11 +29,9 @@ PROTEA, numbered in the order they were found and written in the MADR template
 plan revision 3 (2026-05-05), and the later ones were added as the work
 progressed, each with its own date.
 
-Four numbers have no record here: ``D32`` and ``D33`` were never written,
-``D66`` is a draft, `pull request #1294
-<https://github.com/frapercan/PROTEA/pull/1294>`_, and ``D69`` (two learned
-combiners and the world model) is a draft of the experimentation route, merged
-once the author reads it.
+Three numbers have no record here: ``D32`` and ``D33`` were never written, and
+``D69`` (two learned combiners and the world model) is a draft of the
+experimentation route, merged once the author reads it.
 
 .. list-table:: Statuses
    :header-rows: 1
@@ -450,6 +448,12 @@ his reading.
        <D65-the-explainable-sources-of-a-cut>`
      - Methods and method families
      - 2026-11-17
+   * - D66
+     - :doc:`The instrument publishes the champion's predictions every night, as a
+       file, beside an editorial news file
+       <D66-the-instrument-publishes-the-champion-every-night>`
+     - Interfaces and delivery
+     - 2026-11-23
    * - D70
      - :doc:`One method interface: a runtime image per revision, three verbs,
        bundles in compartments <D70-one-method-interface>`
@@ -754,6 +758,7 @@ Process records of a closed phase
    D63-the-lexicon-bank-of-the-photos
    D64-methods-are-fitted-inside-the-platform
    D65-the-explainable-sources-of-a-cut
+   D66-the-instrument-publishes-the-champion-every-night
    D67-the-literature-ladder
    D68-the-public-instance-follows-develop
    D70-one-method-interface
