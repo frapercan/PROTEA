@@ -323,17 +323,13 @@ NOT_APPLIED_PIN_ROLES: dict[str, str] = {
     ),
 }
 
-BUNDLE_DATED_BY_ITS_WINDOW = gap(
-    "bundle-dated-by-its-window",
-    "a method bundle is built at its window's instance from inputs dated by that window's t0 "
-    "(build_method_bundle), and its root covers inputs.json, which records the instance, so "
-    "one image-run arm at two windows pins two bundles, which the window fields compare since "
-    "they do not list the role as dated by the cut; latent, since no reader pools an "
-    "image-run arm's sets across windows yet",
-    "no draft fixes it yet: #1453 lists the role, on hold, since ingested image-run sets also "
-    "carry producer and predictions_sha256, and some codes state settings only in their bundle",
-    AssertionError,
-)
+# The gap bundle-dated-by-its-window is closed here: the window fields now list the bundle
+# role as dated by the cut, so the role is varying and no longer unclassified. What listing
+# it does NOT settle is recorded where it belongs, beside the constant that changed
+# (WINDOW_VARYING_PIN_ROLES in protea/core/operating_point/window_fields.py): an image-run
+# arm still cannot pool, because its ingested sets carry producer and predictions_sha256 in
+# their identity meta and some codes state settings only in their bundle. That is a bar for
+# pooling, not for this classification, which is why it is not a gap of this register.
 
 
 def test_every_pin_role_computed_at_its_site_is_enumerated_here() -> None:
@@ -390,9 +386,7 @@ def test_a_fits_kind_the_reading_cannot_spell_is_refused_with_its_file_and_line(
         fitted_method_kinds(computed)
 
 
-@pytest.mark.parametrize(
-    "role", params(written_pin_roles(), {"bundle": BUNDLE_DATED_BY_ITS_WINDOW})
-)
+@pytest.mark.parametrize("role", params(written_pin_roles(), {}))
 def test_every_pin_role_is_dated_by_the_cut_or_the_same_at_every_window(role: str) -> None:
     varying = role in WINDOW_VARYING_PIN_ROLES
     constant = role in WINDOW_CONSTANT_PIN_ROLES
