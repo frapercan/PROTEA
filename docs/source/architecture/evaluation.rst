@@ -940,6 +940,22 @@ precision on the training folds' rows of the row's aspect
 (``weighted_vote_by_out_of_fold_average_precision``), and the consensus
 ``1 - prod_k (1 - S_k)`` (``consensus``).
 
+The recipe takes the maximum because homology and embeddings both encode sequence
+similarity, so reading them as independent evidence would be over-confident. That reason
+has been measured and it holds for the case it names, not as a general rule. The consensus
+is the noisy-OR of the same probabilities and is at or above the maximum on every row, so
+it only adds mass, which the pooled estimator prices at half the cell's own F. Against the
+champion plus a supervised head the added mass clears that bar at all three fitting
+windows (+0.0029, +0.0058 and +0.0052 as the flat mean of the nine cells, each interval
+excluding zero at 2,000 paired bootstrap replicates over the targets); against the champion
+plus the alignment arm it is a coin (-0.0001, +0.0010, +0.0034), which is the arm that
+reads the same sequence similarity the champion already reads. The gain sits in biological
+process at every window, where several partly independent routes reach one term, and
+molecular function, which is shallow and close to single-route, is a coin everywhere. So
+the rule to reach for is the maximum where the sub-sources read the same evidence and the
+consensus where one of them carries evidence of its own and states it as a calibrated
+probability; :mod:`protea.core.calibration.maximum` records the readings.
+
 **The trees over the sources (rung 11a).** A stack of sub-sources is declared as rung 8
 declares it, each feeding one of the contract's sources (protea-contracts 2.0.0), and the
 trees rerank the stack's candidates from what every sub-source stored about them: the 57
