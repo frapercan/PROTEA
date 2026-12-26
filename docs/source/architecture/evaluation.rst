@@ -949,11 +949,21 @@ champion plus a supervised head the added mass clears that bar at all three fitt
 windows (+0.0029, +0.0058 and +0.0052 as the flat mean of the nine cells, each interval
 excluding zero at 2,000 paired bootstrap replicates over the targets); against the champion
 plus the alignment arm it is a coin (-0.0001, +0.0010, +0.0034), which is the arm that
-reads the same sequence similarity the champion already reads. The gain sits in biological
-process at every window, where several partly independent routes reach one term, and
-molecular function, which is shallow and close to single-route, is a coin everywhere. So
-the rule to reach for is the maximum where the sub-sources read the same evidence and the
-consensus where one of them carries evidence of its own and states it as a calibrated
+reads the same sequence similarity the champion already reads.
+
+The platform has since run the pair over the recipe's whole stack, which is the reading to
+prefer: one fit of 25 calibrated sub-sources under each rule, from the same out-of-fold
+artifacts, the same fold assignment and the same three fitting windows. The consensus reads
+0.3958 against the maximum's 0.3819, +0.0140 and positive in 8 of 9 cells, at +0.0132 with
+a 95 % interval of [+0.0064, +0.0202] over 2,000 paired replicates. Which aspect the gain
+lands in does not carry between the two readings and is a property of the sub-sources
+combined, not of the rule: over the whole stack it is LK/CCO and LK/MFO whose intervals
+exclude zero, over the two-arm pair the biological-process cells, and PK/MFO is weakest in
+both. ``weighted_vote_by_out_of_fold_average_precision`` is above both on that stack at
+0.3998, and it fits a weight per sub-source and aspect where the consensus fits nothing.
+
+So the rule to reach for is the maximum where the sub-sources read the same evidence and
+the consensus where one of them carries evidence of its own and states it as a calibrated
 probability; :mod:`protea.core.calibration.maximum` records the readings.
 
 **The trees over the sources (rung 11a).** A stack of sub-sources is declared as rung 8

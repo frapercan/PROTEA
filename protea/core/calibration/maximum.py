@@ -49,12 +49,36 @@ over its components' scores, read here over every sub-source's calibrated probab
   supervised head's scores are a trained classifier's calibrated probabilities, which
   is what a noisy-OR assumes it is multiplying; the alignment arm's are bit scores
   pressed into [0, 1], and it encodes the same sequence similarity the champion
-  already reads, so there is no independent evidence there to combine. The gain also
-  sits where the graph gives it room: at every window the cells whose interval
-  excludes zero are the biological-process ones, where several partly independent
-  routes reach the same term, and molecular function, which is shallow and close to
-  single-route, is a coin everywhere (LK/MFO -0.0004 at 160 -> 194 and +0.0002 at
+  already reads, so there is no independent evidence there to combine. On that pair the
+  gain also sits where the graph gives it room: at every window the cells whose
+  interval excludes zero are the biological-process ones, where several partly
+  independent routes reach the same term, and molecular function, which is shallow
+  and close to single-route, is a coin (LK/MFO -0.0004 at 160 -> 194 and +0.0002 at
   194 -> 211).
+
+  The platform has since run the pair itself over the recipe's whole stack, which is
+  the reading to prefer, because it is the platform's own pipeline and not two files
+  combined beside it: one fit of 25 calibrated sub-sources under each rule, from the
+  same out-of-fold artifacts, the same fold assignment and the same three fitting
+  windows, read on one evaluation set. The consensus is 0.3958 against the maximum's
+  0.3819, +0.0140, positive in 8 of 9 cells, and the same paired bootstrap puts it at
+  +0.0132 with a 95 % interval of [+0.0064, +0.0202], positive in 100.0 % of 2,000
+  replicates. That is nearly three times the two-arm gain, which is what a rule
+  reading 25 partly independent sources should do against one that can only ever take
+  the best single source.
+
+  The aspect pattern does NOT carry over, and must not be generalised from either
+  reading. Over the whole stack the cells whose interval excludes zero are LK/CCO
+  (+0.0407) and LK/MFO (+0.0237), not the biological-process ones, and PK/MFO is the
+  single negative cell (-0.0040). Which aspect the gain lands in is a property of the
+  sub-sources combined and not of the rule; what holds across both readings is the
+  sign, and that molecular function under PK is where it is weakest.
+
+  One comparator is above the consensus on that same stack:
+  ``weighted_vote_by_out_of_fold_average_precision`` reads 0.3998. It fits a weight
+  per sub-source and aspect, so it needs the fold discipline a fitted rule needs,
+  while the consensus fits nothing at all. That is the trade, and it is the author's
+  to make.
 
   So the recipe keeps the maximum for sub-sources that read the same evidence, and
   the consensus is the rule to reach for where a sub-source carries evidence of its
