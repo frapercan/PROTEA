@@ -106,13 +106,27 @@ class RouterFit:
     """One model per fold and the record of what was fitted.
 
     ``models`` is keyed by the fold it did NOT see, so scoring a row of fold ``f`` with
-    ``models[f]`` is out of fold by construction and cannot be got wrong by indexing.
+    ``models[f]`` is out of fold by construction and cannot be got wrong by indexing. Those
+    models exist to make the out-of-fold image a threshold can be declared on, and nothing else.
+
+    ``full`` is the model over every fitting row, and it is the one an apply reads: a window the
+    fit never saw has no fold, so none of the out-of-fold models is the right one for its rows,
+    and holding a fifth of the fitting rows out of a deployed model would spend rows for no
+    reading.
     """
 
     members: tuple[str, ...]
     shape: RouterShape
     models: dict[int, Any] = field(repr=False, default_factory=dict)
     rows_per_fold: dict[int, int] = field(default_factory=dict)
+    full: Any = field(repr=False, default=None)
+    rows_in_full: int = 0
+
+    def scores(self, probabilities: np.ndarray) -> np.ndarray:
+        """Every row scored by the model over every fitting row: what an apply reads."""
+        if self.full is None:
+            raise RouterUnfittable("this fit carries no model over every row")
+        return np.asarray(self.full.predict(features(probabilities)), dtype=np.float64)
 
     def out_of_fold(self, probabilities: np.ndarray, folds: np.ndarray) -> np.ndarray:
         """Every row scored by the model that did not see its fold."""
@@ -130,6 +144,7 @@ class RouterFit:
             "columns": list(column_names(self.members)),
             "folds": sorted(self.models),
             "rows_per_fold": {str(k): v for k, v in sorted(self.rows_per_fold.items())},
+            "rows_in_full": self.rows_in_full,
             "shape": {
                 "rounds": self.shape.rounds,
                 "learning_rate": self.shape.learning_rate,
@@ -195,4 +210,9 @@ def fit_router(
             num_boost_round=shape.rounds,
         )
         counts[fold] = int(elsewhere.sum())
-    return RouterFit(tuple(members), shape, models, counts)
+    full = lgb.train(
+        shape.parameters(),
+        lgb.Dataset(columns, label=y, weight=w),
+        num_boost_round=shape.rounds,
+    )
+    return RouterFit(tuple(members), shape, models, counts, full, int(len(y)))

@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from protea.core.stratum_router import (
+    RouterFit,
     SHAPE_COLUMNS,
     RouterShape,
     RouterUnfittable,
@@ -126,3 +127,28 @@ def test_the_router_finds_structure_a_single_member_cannot():
 
     alone = max(pooled(probabilities[:, i].astype(np.float64)) for i in range(len(MEMBERS)))
     assert pooled(scored) > alone
+
+
+def test_the_fit_also_carries_a_model_over_every_row_for_an_apply():
+    """A window the fit never saw has no fold, so an apply reads the model over every row."""
+    probabilities, labels, mass, folds = rows()
+    fit = fit_router(MEMBERS, probabilities, labels, mass, folds, shape=RouterShape(rounds=20))
+    assert fit.full is not None
+    assert fit.rows_in_full == int((mass > 0).sum())
+    assert fit.record()["rows_in_full"] == fit.rows_in_full
+    # Every fold's model saw fewer rows than the full one, which is the whole point of both.
+    assert all(count < fit.rows_in_full for count in fit.rows_per_fold.values())
+
+    scored = fit.scores(probabilities)
+    assert scored.shape == labels.shape
+    assert ((scored >= 0.0) & (scored <= 1.0)).all()
+    # It is NOT the out-of-fold image: the full model saw every row, so they must differ.
+    assert not np.allclose(scored, fit.out_of_fold(probabilities, folds))
+
+
+def test_a_fit_with_no_full_model_refuses_to_be_applied():
+    probabilities, labels, mass, folds = rows()
+    fit = fit_router(MEMBERS, probabilities, labels, mass, folds, shape=RouterShape(rounds=5))
+    bare = RouterFit(fit.members, fit.shape, fit.models, fit.rows_per_fold)
+    with pytest.raises(RouterUnfittable, match="no model over every row"):
+        bare.scores(probabilities)
