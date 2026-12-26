@@ -91,7 +91,11 @@ from protea.core.operations._calibration_frame import (
     fitting_windows,
     information_accretion_sets,
 )
-from protea.core.operations._calibration_payload import FitStratumMixturePayload, MixtureMember
+from protea.core.operations._calibration_payload import (
+    FitStratumMixturePayload,
+    MixtureMember,
+    OverMembersPayload,
+)
 from protea.core.operations._calibration_stage import (
     InputsExport,
     RowsCheck,
@@ -208,9 +212,17 @@ def information_accretion(path: str | None) -> dict[str, float]:
 
 @dataclass(frozen=True)
 class MixtureContext:
-    """What every step of one mixture fit reads, and what it records of each accretion set."""
+    """What every step of one fit over calibrated members reads, and what it records of each
+    accretion set.
 
-    p: FitStratumMixturePayload
+    ``p`` is the payload of a fit over members, not of the mixture in particular: the rows are
+    assembled from the members and the folds alone, so the router over the same members
+    (``fit_stratum_router``) reads its rows through this same context. The steps that are the
+    mixture's own, its fit and its table, take the weighting from the caller, which holds the
+    concrete payload.
+    """
+
+    p: OverMembersPayload
     fits: list[FitWindow]
     instance: Instance
     members: dict[str, LowerLevel]
@@ -454,11 +466,11 @@ def export_windows(
     return export.finish(ctx.store, ctx.p, stage.expected, ctx.instance, leaves)
 
 
-def fitted_windows(session: Session, ctx: MixtureContext) -> ScoredWindows:
+def fitted_windows(session: Session, ctx: MixtureContext, weighting: str) -> ScoredWindows:
     """The mixture fitted here on every window's rows, and what the windows are restored from:
     the rows go on return, once the fit, its record and its table are made."""
     rows = mixture_rows(session, ctx)
-    fitted, scores = fit_table(ctx, rows)
+    fitted, scores = fit_table(ctx, rows, weighting)
     return ScoredWindows(
         rows.proteins, rows.terms, rows.parts, scores, fitted.record(), fitted.table()
     )
@@ -526,11 +538,13 @@ def cluster_windows(
     )
 
 
-def fit_table(ctx: MixtureContext, stacked: MixtureRows) -> tuple[MixtureFit, np.ndarray]:
+def fit_table(
+    ctx: MixtureContext, stacked: MixtureRows, weighting: str
+) -> tuple[MixtureFit, np.ndarray]:
     """The mixture fitted out of fold on the stacked rows, and each row's out-of-fold score."""
     inputs = stacked.inputs
     try:
-        fitted = fit_mixture(inputs, count=ctx.p.folds.count, weighting=ctx.p.weighting)
+        fitted = fit_mixture(inputs, count=ctx.p.folds.count, weighting=weighting)
     except MixtureUnfittable as exc:
         raise CalibrationRefused(str(exc)) from exc
     return fitted, fitted.out_of_fold(inputs.path_of_row, inputs.folds, inputs.probabilities)
@@ -565,7 +579,10 @@ def restored_windows(
 
 
 def table_header(
-    ctx: MixtureContext, methods: dict[str, str | None], run: Mapping[str, Any] | None = None
+    ctx: MixtureContext,
+    methods: dict[str, str | None],
+    weighting: str,
+    run: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """What the table's parquet rendering says it was fitted on, and by which code: the
     platform's revision, or for a table a cluster stage computed (``run``, the document's
@@ -579,7 +596,7 @@ def table_header(
     return {
         "rule_version": RULE_VERSION,
         "levels": list(LEVELS),
-        "weighting": ctx.p.weighting,
+        "weighting": weighting,
         "members": {
             m.label: {
                 "out_of_fold_weights_id": m.out_of_fold_weights_id,
@@ -665,13 +682,14 @@ def put_table(
     ctx: MixtureContext,
     table: MixtureTable,
     methods: dict[str, str | None],
+    weighting: str,
     run: Mapping[str, Any] | None = None,
 ) -> None:
     """The table's parquet rendering, written once under its sha256: a rebuild keeps the first."""
     key = table_key(table.sha256)
     if store.exists(key):
         return
-    store.put(key, table.parquet(table_header(ctx, methods, run), methods))
+    store.put(key, table.parquet(table_header(ctx, methods, weighting, run), methods))
 
 
 class FitStratumMixtureOperation:
@@ -716,7 +734,7 @@ class FitStratumMixtureOperation:
             if stage.cluster is not None:
                 scored = cluster_windows(session, ctx, stage, root / "check")
             else:
-                scored = fitted_windows(session, ctx)
+                scored = fitted_windows(session, ctx, p.weighting)
             windows_record = [window_record(part.fit, part.pairs) for part in scored.parts]
             table, record = scored.table, {**scored.record, "windows": windows_record}
             # The windows read each row's codes and out-of-fold score only: they go once they
@@ -731,7 +749,7 @@ class FitStratumMixtureOperation:
         methods = {
             label: member_method(session, level.registered) for label, level in members.items()
         }
-        put_table(store, ctx, table, methods, written.get("cluster_fit"))
+        put_table(store, ctx, table, methods, p.weighting, written.get("cluster_fit"))
         method = records.fitted_method(session, registered)
         table = registered.document["table"]
         children = [node for node in table["nodes"] if node["level"] > 0]
