@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 
 from protea.core import term_frequency
+from protea.core.contracts.short_name import SHORT_NAME_MAX
 from protea.core.count_map import reading as count_map_reading
 from protea.core.count_map.inputs import Who, aspect_problem, columns_of
 from protea.core.count_map.run import fit_and_read, map_bytes
@@ -29,6 +30,7 @@ from protea.core.method_runtime.bundle import (
     BundleInput,
     InputsManifest,
     build_bundle,
+    compartment,
     write_inputs_manifest,
 )
 from protea.core.method_runtime.contract import BundleRefused, score_text
@@ -231,8 +233,10 @@ def test_the_declared_method_runs_through_the_predict_verb(tmp_path: Path) -> No
 
 def test_every_count_map_code_fits_a_compartment_and_its_short_name() -> None:
     codes = [code for code in DECLARED if code.startswith("count-map-")]
-    assert len(codes) == 2
+    assert len(codes) == 4, "the themes and the permissive families of both lexicons"
+    digest = "0" * 64
     for code in codes:
-        assert len(code) <= 64
-        assert len(f"{code}-211") <= 77
+        family = DECLARED[code].family
+        assert compartment(family, code, digest) == f"methods/{family}/{code}/bundle/{digest}"
+        assert len(f"{code}-211") <= SHORT_NAME_MAX
         assert DECLARED[code].reproduces.startswith(code.removesuffix("-own-graph-container"))
