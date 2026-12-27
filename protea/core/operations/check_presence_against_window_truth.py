@@ -86,6 +86,7 @@ from protea.core.operations._presence_readings import (
     store_record,
     written_reading,
 )
+from protea.core.operations._window_on_sample import declared_sample
 from protea.core.operations.load_knowledge_presence import KnowledgePresenceRefused, opened_store
 from protea.core.own_graph_frame import (
     OwnGraphInputs,
@@ -173,6 +174,29 @@ def _platform_population(
     return None
 
 
+def _declared_scope(session: Session, window: EvaluationSet) -> frozenset[str] | None:
+    """The sample the window scores, or ``None`` when it scores its whole population.
+
+    A window drawn on a sample (``target_query_set_id``) stores the truth of that sample and
+    of nothing else, so a population rule read over the store's runs reaches proteins its
+    truth was never built for. Every pair of theirs would be a store-only difference with no
+    cause to its name. The sample's accessions are read as every other reader of a window
+    reads them, checked against the set's own population digest.
+    """
+    if window.target_query_set_id is None:
+        return None
+    return declared_sample(session, window.target_query_set_id).accessions
+
+
+def _kept_to(
+    population: frozenset[str] | None, scope: frozenset[str] | None
+) -> frozenset[str] | None:
+    """A population inside the window's scope; ``None`` only when neither restricts."""
+    if scope is None:
+        return population
+    return scope if population is None else population & scope
+
+
 def _platform_rows(
     session: Session, frame: OwnGraphWindow, accessions: frozenset[str]
 ) -> tuple[check.EndRows, check.EndRows]:
@@ -231,7 +255,8 @@ def window_check(
         load_end_ontology(session, frame.new_native),
     )
     rows, built, built_stats = _built_from_the_store(store, frame, (t0, t1), axes)
-    mine = check.population(store, window.target_population, t0, t1)
+    scope = _declared_scope(session, window)
+    mine = _kept_to(check.population(store, window.target_population, t0, t1), scope)
     if mine is not None:
         built, _left_out = restricted_to(built, mine)
     stored, _pivot = load_evaluation_data_for_set(session, window)
@@ -242,7 +267,9 @@ def window_check(
             *(end.positives.keys() | end.negations.keys() for end in rows)
         ),
         store_population=mine,
-        platform_population=_platform_population(session, window, frame) if differing else None,
+        platform_population=(
+            _kept_to(_platform_population(session, window, frame), scope) if differing else None
+        ),
         store_rows=rows,
         platform_rows=_platform_rows(session, frame, differing),
     )
