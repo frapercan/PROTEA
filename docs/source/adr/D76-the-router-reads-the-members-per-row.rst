@@ -126,12 +126,100 @@ itself below the single best member. So the router sits between a poor combinati
 the best member, nearer the member, and below the mixture: **last of the three
 mechanisms.**
 
-One asymmetry is worth naming rather than leaving to be found. The router's shape was
-never tuned: rounds, leaves, learning rate and the leaf minimum are a first guess and
-no fold ever chose among them, while the mixture chooses its pull strength and which
-strata keep their own weights per outer fold on an inner fold. This compares a tuned
-mechanism with an untuned one, in the mixture's favour, and giving the router an inner
-fold of its own is the one change that could move the reading.
+Why it levels them, measured over the same export and without fitting anything
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+**It cannot see which cell a row is in.** The nineteen columns are the thirteen member
+probabilities and six summaries of that same vector (``protea.core.stratum_router.columns``).
+None of them names the knowledge class, the aspect, the identity band or the length
+band, and those four are exactly the levels of the stratum tree: the export records
+178 strata, every path of depth four, level 0 in ``{LK, NK, PK}``, level 1 in
+``{BPO, CCO, MFO}``, level 2 the five identity bands and level 3 the four length bands.
+
+A member that emitted nothing in a cell would still leak the cell through its zero, so
+this is measurable. Over the 8,156,695 rows the fit can teach on, the per cent where
+each member emits a nonzero score, largest minus smallest across the three aspects:
+``supervised_head_truth`` 8.06 points (15.32 / 18.50 / 10.44), the largest of the
+thirteen; ``calibrated_maximum`` 6.46; the other eleven under 6. **Any member at all:
+99.99 / 99.92 / 99.84 per cent, a spread of 0.15 points**, so the
+``probabilities_above_zero`` column is near constant. By knowledge class the largest is
+``calibrated_maximum`` at 11.00 points and PK does carry a signature, every supervised
+head firing less there, but LK against NK is nearly nothing.
+
+**And the loss the fit minimises is pooled and lopsided.** It is ``objective: binary``
+weighted by the row's information accretion over every row of every cell at once, with
+no subsampling beyond dropping the massless. Each cell's share of it against the one
+ninth the headline gives it:
+
+.. list-table::
+   :header-rows: 1
+
+   * - cell
+     - rows
+     - share of the loss
+     - share of the headline
+   * - PK:BPO
+     - 3,873,379
+     - 45.71 %
+     - 11.11 %
+   * - LK:BPO
+     - 1,343,886
+     - 13.98 %
+     - 11.11 %
+   * - NK:BPO
+     - 1,341,258
+     - 13.83 %
+     - 11.11 %
+   * - PK:CCO
+     - 398,608
+     - 6.12 %
+     - 11.11 %
+   * - PK:MFO
+     - 298,555
+     - 5.67 %
+     - 11.11 %
+   * - LK:MFO
+     - 264,119
+     - 4.95 %
+     - 11.11 %
+   * - LK:CCO
+     - 235,667
+     - 3.56 %
+     - 11.11 %
+   * - NK:MFO
+     - 186,959
+     - 3.19 %
+     - 11.11 %
+   * - NK:CCO
+     - 214,264
+     - 2.99 %
+     - 11.11 %
+
+By aspect that is 73.53 per cent BPO, 12.67 CCO and 13.80 MFO against 33.33 each.
+**PK:BPO alone is 45.71 per cent of what the fit minimises and 11.11 per cent of what
+the table reports.**
+
+The reading agrees with both facts. Router minus trees averages ``-0.0029`` on the
+three BPO cells, which carry three quarters of the loss, and ``-0.0089`` on the six
+others, three times worse. The rank correlation between a cell's loss share and its
+difference is ``+0.62`` over nine points, which is suggestive and not proof, and PK:MFO
+is against the story, being the only cell the router wins. The grouped statement needs
+no rank arithmetic and is the one that stands.
+
+So the mechanism is not capacity. The mixture minimises the **same** information
+accretion weighted cross-entropy, but one node's rows at a time (``tree_pass`` solves
+over ``rows.span(tree, node)``), so a cell's weights read only that cell's rows. The
+headline is the flat mean of nine cells, a local aggregate. The mixture's objective is
+aligned with that locality by construction and the router's is not: it was built to
+escape averaging over sources and it averages over cells instead. This record does not
+claim a reweighting would fix it; it says where a next attempt would have to differ.
+
+A second asymmetry is worth naming rather than leaving to be found. The router's shape
+was never tuned: rounds, leaves, learning rate and the leaf minimum are a first guess
+and no fold ever chose among them, while the mixture chooses its pull strength and
+which strata keep their own weights per outer fold on an inner fold. This compares a
+tuned mechanism with an untuned one, in the mixture's favour. It is the smaller of the
+two asymmetries.
 
 .. _d76-the-wrong-member:
 

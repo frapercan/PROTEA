@@ -40,11 +40,26 @@ against 0.3963) and +0.0350 pooled. That maximum is itself below the single best
 router sits between a poor combination and the best member, nearer the member, and below the
 mixture. **It is last of the three mechanisms.**
 
-The shape was never tuned: the rounds, leaves, learning rate and leaf minimum are a first guess
-and no fold chose among them, while the mixture chooses its pull strength and which strata keep
-their own weights per outer fold on an inner fold. The comparison is between a tuned mechanism and
-an untuned one, which is a real asymmetry in the mixture's favour and the one thing that could
-move this reading.
+Why it levels them, measured and not guessed. Two things hold at once. **It cannot see which cell
+a row is in**: the nineteen columns are the thirteen members and six summaries of that same
+vector (:mod:`.columns`), and not one of them names the knowledge class, the aspect, the identity
+band or the length band, which are the four levels of the 178-stratum tree the mixture fits per
+node. The support pattern barely leaks them either: over the 8,156,695 teachable rows of the three
+windows the largest spread of a member's nonzero rate across the three aspects is 8.06 percentage
+points, and the count of members proposing is 99.99, 99.92 and 99.84 per cent, a spread of 0.15.
+**And its loss is pooled and lopsided**: ``objective: binary`` weighted by information accretion
+over every row of every cell at once, of which BPO is 73.53 per cent against the metric's 33.33,
+and PK:BPO alone 45.71 per cent against 11.11. The table agrees with both: router minus trees
+averages -0.0029 on the three BPO cells and -0.0089 on the six others, three times worse where
+the loss underweighs them. The mixture minimises the SAME loss but over one node's rows at a time
+(``tree_pass`` solves over ``rows.span(tree, node)``), so a cell's weights read only that cell.
+The headline is the flat mean of nine cells, a local aggregate; one global booster on a pooled
+loss optimises a different one and has no column with which to localise.
+
+The shape was never tuned either: the rounds, leaves, learning rate and leaf minimum are a first
+guess and no fold chose among them, while the mixture chooses its pull strength and which strata
+keep their own weights per outer fold on an inner fold. That is a second asymmetry in the
+mixture's favour, and the smaller of the two.
 
 A FIGURE THIS RECORD CARRIED UNTIL 2026-12-27 AND NO LONGER DOES. It said +0.0897 and +0.0885
 "against always taking the strongest member". The member was ``nearest_neighbour``, the second
