@@ -4,6 +4,29 @@
 
 ### Added
 
+- **A gate against the measure's name written beside a figure without saying which measure**
+  (`scripts/check_measure_is_named.py`, wired into the lint workflow). Six measures share the
+  name "Fmax" in these sources: the evaluator's grid maximum, its weighted variant, the
+  thresholded `f_micro_w` the measurement contract declares primary, the panel's headline, a
+  competition's own figure, and the lab instrument that scores without closing the graph.
+  `concepts.json` already records the conflict ("Weighted Fmax names two measures; the headline
+  of the panel differs from the platform's"), so a number written as "Fmax 0.7291" cannot be
+  read, compared or subtracted.
+
+  The rule: the name is bare when it sits on a line beside a figure of this measure and nothing
+  on that line says which one. The word is fine as an identifier, and fine in prose quoting no
+  figure. A figure means a decimal below one or a percentage, which is what a score on this
+  metric is; a version number is deliberately not a figure, and the gate's docstring says so
+  rather than leaving the limit unstated.
+
+  The 2026-12-24 cleanup (#1506) named 109 bare uses across the documentation and left nothing
+  guarding them. Four figures the record itself identifies are now named with the stored key
+  (`D38` twice, `architecture/orchestration`, `insights`); twelve on historical and sealed pages
+  are listed in the allowlist with the reason each cannot be restated without re-reading the
+  frame it was taken on. An allowlist entry is keyed on the line's exact text, so editing the
+  line retires the entry and forces it to be looked at again, and a test asserts every entry
+  still matches a real line, still holds a name and a figure, and still carries a reason.
+
 - **The router**, a mechanism beside the stratum mixture rather than inside it
   (`protea/core/stratum_router/`, ADR-D76). The mixture weights the members per stratum, so it
   answers every row of a stratum alike; the router reads a row's whole member vector and the shape
