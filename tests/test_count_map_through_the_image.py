@@ -2,7 +2,8 @@
 
 On the small cut of ``tests/helpers/native_methods.py`` (photo at 211, window 211->227 of
 the own-graph frame), a lexicon bank of the photo is registered with one cut shard in the
-store and, for families, the photo's segment families with their permissive file. The
+store and, for families, the photo's segment families with their permissive file, under
+each lexicon the store keeps, whose maps have image-run codes of their own. The
 count map runs natively (``run_count_map``, by accession, at the grid floor), and its
 image-run method is made the way the ladder's driver makes one:
 
@@ -81,10 +82,12 @@ FAMILIES = {
     "D2": [(11, False)],
     "D3": [(-1, False)],
 }
-#: The image-run codes of the two arms, by their units.
+#: The image-run codes of the arms, by their units and their lexicon.
 CODES = {
-    "themes": "count-map-themes-lexico-93k-own-graph-container",
-    "families": "count-map-families-permissive-lexico-93k-own-graph-container",
+    ("themes", "lexico-93k"): "count-map-themes-lexico-93k-own-graph-container",
+    ("families", "lexico-93k"): "count-map-families-permissive-lexico-93k-own-graph-container",
+    ("themes", "lexico-final"): "count-map-themes-lexico-final-own-graph-container",
+    ("families", "lexico-final"): "count-map-families-permissive-lexico-final-own-graph-container",
 }
 
 
@@ -154,13 +157,13 @@ def world(pg: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World
     return built
 
 
-def _bank(pg: Session, world: World) -> LexiconBank:
-    """The photo's lexicon bank: lexico-93k's weights and one cut shard in the store."""
+def _bank(pg: Session, world: World, name: str) -> LexiconBank:
+    """The photo's lexicon bank: the lexicon's weights and one cut shard in the store."""
     lexicon = ModelWeights(
         kind="lexicon",
-        name="lexico-93k",
+        name=name,
         format="pt",
-        uri="lexicons/lexico-93k/modelo.pt",
+        uri=f"lexicons/{name}/modelo.pt",
         sha256="9" * 64,
         size_bytes=1,
         meta={},
@@ -177,10 +180,10 @@ def _bank(pg: Session, world: World) -> LexiconBank:
             }
         )
     )
-    key = world.store.put("lexicon-bank/lexico-93k/cut/shard-00000.parquet", blob)
+    key = world.store.put(f"lexicon-bank/{name}/cut/shard-00000.parquet", blob)
     bank = LexiconBank(
         model_weights_id=lexicon.id,
-        name="lexico-93k",
+        name=name,
         photos=[{"cut": 211, "kind": "full", "manifest_sha256": world.photo.manifest_sha256}],
         sequences=len(sequences),
         residues=sum(len(SEQUENCES[a]) for a in THEMES),
@@ -193,7 +196,7 @@ def _bank(pg: Session, world: World) -> LexiconBank:
         manifest={},
         manifest_uri="file:///lexicon-bank.json",
         manifest_sha256="b" * 64,
-        short_name="lexicon-bank-lexico-93k-cuts-211",
+        short_name=f"lexicon-bank-{name}-cuts-211",
         description="The lexicon bank of the photo at 211.",
     )
     pg.add(bank)
@@ -227,7 +230,7 @@ def _families(pg: Session, world: World, bank: LexiconBank) -> SegmentFamilies:
         manifest={},
         manifest_uri="file:///segment-families.json",
         manifest_sha256="c" * 64,
-        short_name="segment-families-lexico-93k-211",
+        short_name=f"segment-families-{bank.name}-211",
         description="The segment families of the photo at 211.",
     )
     pg.add(families)
@@ -235,9 +238,9 @@ def _families(pg: Session, world: World, bank: LexiconBank) -> SegmentFamilies:
     return families
 
 
-def _native(pg: Session, world: World, units: str) -> uuid.UUID:
-    """The count map run natively on the window, by accession, at the grid floor."""
-    bank = _bank(pg, world)
+def _native(pg: Session, world: World, units: str, lexicon: str = "lexico-93k") -> uuid.UUID:
+    """The lexicon's count map run natively on the window, by accession, at the grid floor."""
+    bank = _bank(pg, world, lexicon)
     payload: dict[str, Any] = {
         "evaluation_set_id": str(world.window.id),
         "lexicon_bank_id": str(bank.id),
@@ -283,15 +286,16 @@ def _run_and_ingest(pg: Session, method_id: uuid.UUID, **where: str) -> tuple[di
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("lexicon", ["lexico-93k", "lexico-final"])
 @pytest.mark.parametrize("units", ["themes", "families"])
 def test_a_count_map_through_the_image_equals_its_native_set(
-    pg: Session, world: World, units: str
+    pg: Session, world: World, units: str, lexicon: str
 ) -> None:
-    native = _native(pg, world, units)
+    native = _native(pg, world, units, lexicon)
     method_id, exported = _image_method(pg, native)
     method = pg.get(Method, method_id)
     assert (method.code, method.runtime, method.family) == (
-        CODES[units],
+        CODES[units, lexicon],
         "container",
         "explainable-units",
     )
