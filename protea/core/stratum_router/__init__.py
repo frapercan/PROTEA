@@ -29,9 +29,22 @@ grade, put ``trees_over_sources`` at 0.4016 on the flat mean of the nine cells a
 router is -0.0039 and -0.0040 behind, winning four cells of nine in both readings and losing most
 where the trees are strongest, LK:MFO and NK:MFO. It levels the cells rather than lifting them.
 
-What it does beat is the MAXIMUM over the thirteen, by +0.0279 on the nine cells (0.4242 against
-0.3963) and +0.0350 pooled. The maximum over thirteen is itself below the single best member, so
-the router sits between a poor combination and the best member, nearer the member.
+It is also behind the champion mixture, which reads 0.4046 on the same cells, by -0.0069, losing
+eight of the nine cells to it. That mixture needed no new fit: over the same thirteen members, the
+same three windows and the same fold seed it resolved to a record registered on 2026-12-13, under
+this fit's own fold digest. The mixture is +0.0030 over its dominant member here, the same
+quantity read as +0.0035 on 211 -> 227 by another script on another window.
+
+What the router does beat is the MAXIMUM over the thirteen, by +0.0279 on the nine cells (0.4242
+against 0.3963) and +0.0350 pooled. That maximum is itself below the single best member, so the
+router sits between a poor combination and the best member, nearer the member, and below the
+mixture. **It is last of the three mechanisms.**
+
+The shape was never tuned: the rounds, leaves, learning rate and leaf minimum are a first guess
+and no fold chose among them, while the mixture chooses its pull strength and which strata keep
+their own weights per outer fold on an inner fold. The comparison is between a tuned mechanism and
+an untuned one, which is a real asymmetry in the mixture's favour and the one thing that could
+move this reading.
 
 A FIGURE THIS RECORD CARRIED UNTIL 2026-12-27 AND NO LONGER DOES. It said +0.0897 and +0.0885
 "against always taking the strongest member". The member was ``nearest_neighbour``, the second

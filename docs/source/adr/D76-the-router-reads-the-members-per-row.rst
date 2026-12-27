@@ -112,10 +112,26 @@ at ``0.3977``. The candidate rows under the evaluator's estimator put them at
 four cells of nine in both readings and losing most where the trees are strongest,
 LK:MFO and NK:MFO. It levels the cells rather than lifting them.
 
-What it does beat is the maximum over the thirteen, ``+0.0279`` on the nine cells
-(``0.4242`` against ``0.3963``) and ``+0.0350`` pooled, and the maximum over thirteen
-is itself below the single best member. The router therefore sits between a poor
-combination and the best member, nearer the member.
+It is behind the champion mixture too, which reads ``0.4046`` on the same cells, by
+``-0.0069``, losing eight of the nine cells to it. That mixture needed no new fit:
+over the same thirteen members, the same three windows and the same fold seed, the
+operation resolved to a record registered on 2026-12-13 under this fit's own fold
+digest, so **the comparator had been in the store for thirteen days before the router
+was built**. The mixture is ``+0.0030`` over its dominant member here, which is the
+same quantity read as ``+0.0035`` on 211 -> 227 by another script on another window.
+
+What the router does beat is the maximum over the thirteen, ``+0.0279`` on the nine
+cells (``0.4242`` against ``0.3963``) and ``+0.0350`` pooled, and that maximum is
+itself below the single best member. So the router sits between a poor combination and
+the best member, nearer the member, and below the mixture: **last of the three
+mechanisms.**
+
+One asymmetry is worth naming rather than leaving to be found. The router's shape was
+never tuned: rounds, leaves, learning rate and the leaf minimum are a first guess and
+no fold ever chose among them, while the mixture chooses its pull strength and which
+strata keep their own weights per outer fold on an inner fold. This compares a tuned
+mechanism with an untuned one, in the mixture's favour, and giving the router an inner
+fold of its own is the one change that could move the reading.
 
 .. _d76-the-wrong-member:
 

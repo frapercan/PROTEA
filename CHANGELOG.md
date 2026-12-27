@@ -35,8 +35,13 @@
   blocks, which are evaluator grade, put `trees_over_sources` at 0.4016 on the flat mean of the
   nine cells and the router at 0.3977; the candidate rows under the evaluator's estimator put them
   at 0.4282 and 0.4242. The router is -0.0039 and -0.0040 behind, winning four cells of nine in
-  both and losing most where the trees are strongest. It does beat the maximum over the thirteen,
-  +0.0279 on the nine cells, and that maximum is itself below the best single member.
+  both and losing most where the trees are strongest. It is also -0.0069 behind the champion
+  mixture, which reads 0.4046 on the same cells and takes eight of the nine from it; that mixture
+  needed no new fit, resolving by content to a record registered on 2026-12-13 under this fit's
+  own fold digest. The router does beat the maximum over the thirteen, +0.0279 on the nine cells,
+  and that maximum is itself below the best single member, so the router is last of the three
+  mechanisms. Its shape was never tuned while the mixture chooses its own per outer fold, which is
+  a real asymmetry in the mixture's favour.
 
   This entry said +0.0897 and +0.0885 "against always taking the strongest member" until
   2026-12-27. The member was `nearest_neighbour`, the second weakest of the thirteen: the reading
