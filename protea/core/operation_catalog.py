@@ -50,7 +50,6 @@ from protea.core.operations.apply_supervised_head import ApplySupervisedHeadOper
 from protea.core.operations.archive_ontology_snapshot import ArchiveOntologySnapshotOperation
 from protea.core.operations.build_go_cooccurrence import BuildGoCooccurrenceOperation
 from protea.core.operations.build_method_bundle import BuildMethodBundleOperation
-from protea.core.operations.compare_paired_panels import ComparePairedPanelsOperation
 from protea.core.operations.compute_embedding_space_statistics import (
     ComputeEmbeddingSpaceStatisticsOperation,
 )
