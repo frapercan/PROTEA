@@ -56,9 +56,19 @@ on the candidate rows; and against the mixture, -0.0029 and -0.0089. The three c
 three quarters of the loss fare +0.0087, +0.0071 and +0.0060 better than the other six, positive
 in every reading, and the rank correlation between a cell's loss share and its difference is
 +0.65, +0.63 and +0.62. The mixture minimises the SAME loss but over one node's rows at a time
-(``tree_pass`` solves over ``rows.span(tree, node)``), so a cell's weights read only that cell.
-The headline is the flat mean of nine cells, a local aggregate; one global booster on a pooled
-loss optimises a different one and has no column with which to localise.
+(``tree_pass`` solves over ``rows.span(tree, node)``), so a node that keeps its own weights reads
+only its own rows. The headline is the flat mean of nine cells, a local aggregate; one global
+booster on a pooled loss optimises a different one and has no column with which to localise.
+
+How local the mixture actually is, which is less than "per stratum" suggests. In the adopted
+document **thirty of its 233 nodes keep their own weights, 12.9 per cent**: six of the nine cells
+(43.7 per cent of the mass), four of the 45 identity nodes (7.1 per cent) and 19 of the 178 length
+nodes (3.4 per cent). LK:MFO, PK:BPO and PK:MFO inherit the root's globally pooled weights. So the
+locality that buys the mixture its +0.0030 is coarse, essentially the cell, and the router has not
+even that. The obvious consequence, that the router's deficit should be smaller in the three cells
+where the mixture is pooled too, goes the right way in the mean (-0.0054 against -0.0077) but
+those three read -0.0158, -0.0013 and +0.0009, a spread wider than the difference between the
+group means. **Three cells cannot carry it, and it is recorded as not evidence.**
 
 The shape was never tuned either: the rounds, leaves, learning rate and leaf minimum are a first
 guess and no fold chose among them, while the mixture chooses its pull strength and which strata

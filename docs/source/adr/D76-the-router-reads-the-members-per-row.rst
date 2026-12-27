@@ -234,11 +234,59 @@ statement needs no rank arithmetic and is the one that stands.
 
 So the mechanism is not capacity. The mixture minimises the **same** information
 accretion weighted cross-entropy, but one node's rows at a time (``tree_pass`` solves
-over ``rows.span(tree, node)``), so a cell's weights read only that cell's rows. The
-headline is the flat mean of nine cells, a local aggregate. The mixture's objective is
-aligned with that locality by construction and the router's is not: it was built to
-escape averaging over sources and it averages over cells instead. This record does not
-claim a reweighting would fix it; it says where a next attempt would have to differ.
+over ``rows.span(tree, node)``), so a node that keeps its own weights reads only its own
+rows. The headline is the flat mean of nine cells, a local aggregate, and the router's
+objective can carry no locality at all. It was built to escape averaging over sources
+and it averages over cells instead. This record does not claim a reweighting would fix
+it; it says where a next attempt would have to differ.
+
+How local the mixture actually is, which is less than per stratum
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Saying the mixture fits "per stratum" describes what the mechanism can do, not what the
+champion document does. An inner fold keeps a child only where its own weights lower the
+loss against inheriting its parent's, and in the adopted document most children do not:
+
+.. list-table::
+   :header-rows: 1
+
+   * - level
+     - splits on
+     - nodes
+     - kept their own
+     - of the mass
+   * - 0
+     - every row
+     - 1
+     - 1 (100 %)
+     - 100.0 %
+   * - 1
+     - t0 category and aspect
+     - 9
+     - **6 (66.7 %)**
+     - 43.7 %
+   * - 2
+     - identity band
+     - 45
+     - 4 (8.9 %)
+     - 7.1 %
+   * - 3
+     - length band
+     - 178
+     - 19 (10.7 %)
+     - 3.4 %
+
+**Thirty of 233 nodes keep their own weights, 12.9 per cent.** LK:MFO, PK:BPO and PK:MFO
+inherit the root's globally pooled weights, and below the cell level almost everything
+does. So the locality that buys the mixture its ``+0.0030`` over its dominant member is
+coarse, essentially the cell, and the router has not even that.
+
+The obvious consequence can be checked and the check is weak. If the router loses for
+being globally pooled, its deficit against the mixture should be smaller in the three
+cells where the mixture is pooled too. The means go that way, ``-0.0054`` against
+``-0.0077``, but the three inheriting cells read ``-0.0158``, ``-0.0013`` and ``+0.0009``,
+a spread wider than the difference between the group means. **Three cells cannot carry
+this, and the figure is recorded as not evidence rather than left out.**
 
 A second asymmetry is worth naming rather than leaving to be found. The router's shape
 was never tuned: rounds, leaves, learning rate and the leaf minimum are a first guess
