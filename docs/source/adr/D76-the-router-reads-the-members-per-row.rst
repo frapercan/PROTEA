@@ -101,21 +101,80 @@ router, so reading one back would hold it to an export no script wrote.
 Consequences
 ------------
 
-On the three fitting windows, out of fold on the champion's own fold assignment, the
-router is **+0.0897** against always taking the strongest member and ``+0.0318``
-against the maximum over the members, positive in five folds of five, range
-``+0.0828`` to ``+0.0971``. Trained on 160 -> 194 and 177 -> 205 only and read on
-194 -> 211, a window it never saw, with the fold discipline kept on top so no sequence
-group was shared, **+0.0885**, positive in five groups of five. The two designs hide
-different things and agree to the third decimal, so the gain is not an artefact of
-the fold split.
+**The router does not beat the strongest member.** On the three fitting windows, out
+of fold on the champion's own fold assignment, two readings that share no code agree
+in the fourth decimal. The fitted documents' own per-cell blocks, which are evaluator
+grade (cafaeval, ``prop`` fill, ``cafa`` norm, no orphans, the terms already held at
+t0 excluded), pooled over the same 959 to 1,854 protein-window units per cell, put
+``trees_over_sources`` at ``0.4016`` on the flat mean of the nine cells and the router
+at ``0.3977``. The candidate rows under the evaluator's estimator put them at
+``0.4282`` and ``0.4242``. So the router is ``-0.0039`` and ``-0.0040`` behind, winning
+four cells of nine in both readings and losing most where the trees are strongest,
+LK:MFO and NK:MFO. It levels the cells rather than lifting them.
 
-Three things this record does not claim, and they travel with every number in it.
+It is behind the champion mixture too, which reads ``0.4046`` on the same cells, by
+``-0.0069``, losing eight of the nine cells to it. That mixture needed no new fit:
+over the same thirteen members, the same three windows and the same fold seed, the
+operation resolved to a record registered on 2026-12-13 under this fit's own fold
+digest, so **the comparator had been in the store for thirteen days before the router
+was built**. The mixture is ``+0.0030`` over its dominant member here, which is the
+same quantity read as ``+0.0035`` on 211 -> 227 by another script on another window.
 
-Those figures pool every row of a window rather than scoring nine cells and
-averaging, and the population differs, which is why the trees read ``0.3063`` there
-and ``0.4189`` on the validation frame. **They are not an** ``f_micro_w`` **headline
-and must never be set beside one.**
+What the router does beat is the maximum over the thirteen, ``+0.0279`` on the nine
+cells (``0.4242`` against ``0.3963``) and ``+0.0350`` pooled, and that maximum is
+itself below the single best member. So the router sits between a poor combination and
+the best member, nearer the member, and below the mixture: **last of the three
+mechanisms.**
+
+One asymmetry is worth naming rather than leaving to be found. The router's shape was
+never tuned: rounds, leaves, learning rate and the leaf minimum are a first guess and
+no fold ever chose among them, while the mixture chooses its pull strength and which
+strata keep their own weights per outer fold on an inner fold. This compares a tuned
+mechanism with an untuned one, in the mixture's favour, and giving the router an inner
+fold of its own is the one change that could move the reading.
+
+.. _d76-the-wrong-member:
+
+The figures this record carried until 2026-12-27
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+It said **+0.0897** and **+0.0885** "against always taking the strongest member",
+positive in five folds of five, range ``+0.0828`` to ``+0.0971``, with a
+leave-one-window-out replication agreeing to the third decimal. The member was
+``nearest_neighbour``, the second weakest of the thirteen, and not
+``trees_over_sources``.
+
+The two reading scripts wrote the thirteen members in the PAYLOAD's order and indexed
+the export's probability columns with it. Those columns are in the CONTEXT's order,
+which is alphabetical, so ``probability_4`` is ``nearest_neighbour`` and the trees are
+``probability_12``. The export records its own order, under ``options.members`` in its
+``fit-inputs.json``, and the script did not read it. The whole reported gain,
+``0.4282 - 0.3222 = 0.1060``, is the distance between the strongest member and the one
+the index pointed at.
+
+Every discipline this record relied on was applied to the same wrong column: the
+platform's own simplex imported rather than reimplemented, the folds held out, the
+replication, the five of five, the caveats carried. A replication replicates the
+defect. What caught it was reading the same quantity through a path that shares no
+code with it, the platform's own fitted document, whose baseline sat ``0.08`` away;
+and then the column itself, which is zero on ``97.07 %`` of rows where the trees' own
+out-of-fold artifact is zero on ``0.41 %``.
+
+**Index a member by the order the artifact records and assert it, or name every member
+in the output.** A single unlabelled baseline is where a wrong index hides.
+
+The decision stands as a decision: the mechanism is built, deployed and explained, and
+the engineering it forced found twelve defects. What does not stand is the claim that
+it recovers routing room.
+
+Two things this record does not claim, and they travel with every number in it.
+
+The candidate-row figures pool every row of a window rather than scoring nine cells
+and averaging, and nothing in them is propagated to ancestors, normalised per protein
+or stripped of the terms the protein already held, all of which the evaluator does.
+**They are not an** ``f_micro_w`` **headline and must never be set beside one.** The
+per-cell figures from the fitted documents are evaluator grade and are the ones a
+reading reports.
 
 194 -> 211 is a fitting window. What replicates is travel between fitting windows,
 not arrival at the selection frame. This session has one case the other way already:
@@ -123,10 +182,12 @@ our own segment encoder was ``+0.0015`` on 211 -> 227 and ``-0.0007`` across the
 fitting windows, so a single frame has been wrong here before.
 
 And the ceiling is a ceiling. The oracle picks with the truth in hand, so ``0.5424``
-bounds what a router could collect and says nothing about what one can learn. The
-part that is established is narrower and sufficient for a deployment to be worth
-discussing: the gap is routing rather than membership or weighting, and a router
-recovers a substantial part of it on windows it has not seen.
+bounds what a router could collect and says nothing about what one can learn. That
+ceiling is unaffected by the index defect above, because the scripts that measured it
+key their tables by member NAME and not by position. What is established is therefore
+narrower than this record once claimed: the gap between ceiling and champion is
+routing rather than membership or weighting, and **this** router does not reach into
+it.
 
 Reading the router on 211 -> 227 spends the selection frame and is a separate
 decision from landing the mechanism. Nothing here presumes it.
