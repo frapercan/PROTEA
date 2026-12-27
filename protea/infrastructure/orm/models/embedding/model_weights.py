@@ -88,6 +88,11 @@ WEIGHT_KINDS = (
     #: cell and the out-of-fold artifact. Registered with the latest fitting window's t1
     #: corpus.
     "stratum_mixture_weights",
+    #: The router over those same members (``fit_stratum_router``): a booster per fold for the
+    #: out-of-fold image and one over every fitting row for an apply, each stored as LightGBM
+    #: model text under its own sha256, the declared threshold per cell and the out-of-fold
+    #: artifact. Registered with the latest fitting window's t1 corpus.
+    "stratum_router_weights",
 )
 
 

@@ -7,7 +7,8 @@ The registry (:data:`EXPLAINERS`) picks one explainer per set. The set's meta sa
 wrote it: ``meta.algorithm`` is ``native_method`` for a method run inside the platform,
 and ``meta.method`` names that method (its short name). The method's pins say which
 family it is: a count map's method pins its map (role ``count-map``), a stratum
-mixture's its table (role ``stratum-mixture``). Each explainer reads only the inputs the
+mixture's its table (role ``stratum-mixture``) and a router's its boosters (role
+``stratum-router``). Each explainer reads only the inputs the
 set's meta and its method's pins name, checks their sha256, and recomputes the scores
 with the explanations; it answers ``not available: <reason>`` when an input is missing
 or a recomputed score differs from the stored one, and serves a set written with one
@@ -94,6 +95,7 @@ class Explainer:
 EXPLAINERS: tuple[Explainer, ...] = (
     Explainer("count_map", "count-map", "protea.core.explainers.count_map"),
     Explainer("stratum_mixture", "stratum-mixture", "protea.core.explainers.stratum_mixture"),
+    Explainer("stratum_router", "stratum-router", "protea.core.explainers.stratum_router"),
 )
 
 
