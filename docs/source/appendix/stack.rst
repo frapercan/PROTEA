@@ -39,16 +39,16 @@ repository hosts the orchestration, ORM, queue and HTTP surface.
      - Annotation source plugins (GOA, QuickGO, UniProt). Discovered via Python entry_points (goa, quickgo, uniprot).
    * - `protea-runners <https://github.com/frapercan/protea-runners>`_
      - Runner plugin
-     - ``active``
-     - Experiment runner plugins (LightGBM, KNN, baseline). Discovered via Python entry_points (lightgbm, knn, baseline).
+     - ``retiring``
+     - Experiment runner plugins (LightGBM, KNN, baseline), discovered via Python entry_points. It left the plugin group with the contract's release 2.0.0, makes no further release, and nothing in PROTEA dispatches to a runner plugin.
    * - `protea-backends <https://github.com/frapercan/protea-backends>`_
      - Backend plugin
      - ``active``
      - Protein language model embedding backends (ESM family, T5/ProstT5, Ankh, ESM3-C). Discovered via Python entry_points (esm, t5, ankh, esm3c).
    * - `protea-reranker-lab <https://github.com/frapercan/protea-reranker-lab>`_
      - Lab
-     - ``active``
-     - LightGBM reranker training lab. Pulls datasets from PROTEA, trains boosters, publishes them back via /reranker-models/import-by-reference.
+     - ``archived``
+     - LightGBM reranker training lab, no longer installed. PROTEA fits its own boosters, and the one definition the lab re-exported, compute_feature_schema_sha, now comes from protea-contracts. The route it published through, POST /v1/reranker-models/import-by-reference, stays supported for a booster trained anywhere.
    * - `cafaeval-protea <https://github.com/frapercan/cafaeval-protea>`_
      - Evaluator
      - ``active``
