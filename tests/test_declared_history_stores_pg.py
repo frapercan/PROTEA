@@ -129,7 +129,9 @@ def test_an_ontology_history_store_is_declared_and_opened_from_its_row(
 ) -> None:
     folder = _history_store(tmp_path)
     photo = make_photo(pg, [], cut=154)
-    _ontology(pg, photo).obo_version = "releases/2016-04-01"
+    # The folder is 2016-04-01; the truth view inside it calls itself releases/2016-03-31,
+    # and a loaded photo is named after the file, not after the archive path it came from.
+    _ontology(pg, photo).obo_version = "releases/2016-03-31"
     pg.flush()
     result = LoadOntologyHistoryOperation().execute(pg, _payload(folder), emit=_quiet).result
     row = pg.get(OntologyHistorySet, uuid.UUID(result["set_id"]))
@@ -153,7 +155,7 @@ def test_an_ontology_history_store_is_declared_and_opened_from_its_row(
 
 @pytest.mark.parametrize(
     ("version", "reason"),
-    [("releases/2016-03-01", "pairs its mark with GO 2016-04-01"), (None, "no photo of cut 154")],
+    [("releases/2016-03-01", "pairs its mark with GO 2016-03-31"), (None, "no photo of cut 154")],
 )
 def test_an_ontology_history_store_is_refused_before_anything_is_written(
     pg: Session, artifacts: LocalFsArtifactStore, tmp_path: Path, version: str | None, reason: str
@@ -170,12 +172,17 @@ def test_an_ontology_history_store_is_refused_before_anything_is_written(
 def test_every_loaded_photo_the_store_pairs_has_the_ontology_it_pairs(
     pg: Session, artifacts: LocalFsArtifactStore, tmp_path: Path
 ) -> None:
-    """Snapshot 152 is paired with GO 2016-03-01: its loaded photo may not hold another."""
+    """Snapshot 152 is paired with GO 2016-02-28: its loaded photo may not hold another.
+
+    That release sits in the folder ``2016-03-01`` and its go-basic view is another build,
+    which calls itself ``releases/2016-02-28``. The pairing is read from the file, so neither
+    the folder's own date nor the date of the folder before it stands in for it.
+    """
     folder = _history_store(tmp_path)
-    _ontology(pg, make_photo(pg, [], cut=154)).obo_version = "releases/2016-04-01"
+    _ontology(pg, make_photo(pg, [], cut=154)).obo_version = "releases/2016-03-31"
     _ontology(pg, make_photo(pg, [], cut=152)).obo_version = "releases/2016-02-01"
     pg.flush()
-    with pytest.raises(Refused, match="the store pairs cut 152 with GO 2016-03-01"):
+    with pytest.raises(Refused, match="the store pairs cut 152 with GO 2016-02-28"):
         LoadOntologyHistoryOperation().execute(pg, _payload(folder), emit=_quiet)
     assert _count(pg, OntologyHistorySet) == 0
 
