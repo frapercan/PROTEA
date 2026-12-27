@@ -27,8 +27,9 @@ inputs (``method_id``, ``input_identities``) and, for a set of the trees,
 the delivered set holds only inside its input's identity.
 
 It stays the last step: the thresholds are those of a fit that can be the recipe's final
-arm (the weights of the calibrated maximum, of the trees over the sources or of the
-stratum mixture, :data:`FINAL_KINDS`; which of them is final is the recipe's choice),
+arm (the weights of the calibrated maximum, of the trees over the sources, of the
+stratum mixture or of the router over the mixture's members, :data:`FINAL_KINDS`; which
+of them is final is the recipe's choice),
 the completed set must have been applied from those weights (its
 method pins them as the weights it applied), and neither input may be a set the
 guarantee wrote or computed from one, which every apply refuses as well.
@@ -96,13 +97,16 @@ INPUT_LABELS: tuple[str, str] = ("prediction_set", "reserve_prediction_set")
 
 #: The weights a guarantee completes a set at: those of a fit that can be the recipe's
 #: final arm, each declaring a threshold per cell on the scale of the sets applied from
-#: it. The calibrated maximum; the trees over the sources, which rerank its stack; and the
-#: stratum mixture, which mixes the adopted arms. A sub-source's regime calibration is not
-#: a stack's last calibration.
+#: it. The calibrated maximum; the trees over the sources, which rerank its stack; the
+#: stratum mixture, which mixes the adopted arms; and the router over those same members,
+#: which answers each row from its whole member vector instead of mixing it, and which a
+#: recipe may therefore deliver as its final arm in the mixture's place (ADR-D76). A
+#: sub-source's regime calibration is not a stack's last calibration.
 FINAL_KINDS: tuple[str, ...] = (
     "calibrated_maximum",
     "reranker_over_sources",
     "stratum_mixture_weights",
+    "stratum_router_weights",
 )
 
 
