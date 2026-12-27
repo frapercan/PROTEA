@@ -30,6 +30,11 @@ a window rather than scoring nine cells and averaging, so they are not comparabl
 ``f_micro_w`` headline and must never be set beside one**, and 194 -> 211 is a fitting window,
 so what replicates is travel between fitting windows and not arrival at the selection frame.
 
+Every number above was read from the fit of 2026-12-26, made before ``deterministic`` and
+``force_col_wise`` were set (:class:`~protea.core.stratum_router.fit.RouterShape`), so the
+boosters behind it are of the regime a rerun on the same rows need not reproduce. A refit under
+those flags has not been read, and no number here is restated from one.
+
 What an explained row says, then, names no weights and no level, because the router has
 neither: it names the booster's input row, the shape of that vector and the score the booster
 gave the row, and on request what the model answers about the same row with one member muted,

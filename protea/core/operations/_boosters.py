@@ -1,14 +1,13 @@
 """Storing a fitted booster's model text in the calibration store, under its own sha256.
 
-Two operations store their boosters through this helper: the reranker over sources and the
-router over the stratum mixture's members. The key is the model text's own digest, so a rebuild
-that produces the same model writes the same key and the store keeps one copy; and the entry in
-the weights document carries that digest, so an apply can verify what it loaded is what the fit
-wrote.
+Three operations store their boosters through this helper: the reranker over sources, the router
+over the stratum mixture's members, and the own-annotation ranker. The key is the model text's
+own digest, so a rebuild that produces the same model writes the same key and the store keeps one
+copy; and the entry in the weights document carries that digest, so an apply can verify what it
+loaded is what the fit wrote.
 
-A third copy of the same few lines is still private to ``fit_own_annotation_ranker``, which this
-change did not move because nothing in it needed touching. It is the copy that would drift, and
-migrating it is a cleanup of its own rather than part of adding the router.
+``kind`` is an argument and not a constant of this module because the key must name the kind of
+the fit that is storing the booster, and the three callers register three different kinds.
 """
 
 from __future__ import annotations
