@@ -84,14 +84,12 @@ leaf, rounds), ``rows`` (scoring and fitting), ``positives`` and ``declared_thre
 
 from __future__ import annotations
 
-import hashlib
 import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
 
-import lightgbm as lgb
 import numpy as np
 import pyarrow as pa
 from protea_contracts.payloads import EvidenceChannel
@@ -102,6 +100,7 @@ from protea.core._evaluation_leakage import refuse_late_reads, refuse_uncertifia
 from protea.core.calibration.artifacts import artifact_bytes
 from protea.core.contracts.operation import EmitFn, OperationResult
 from protea.core.operations import _calibration_records as records
+from protea.core.operations._boosters import stored_booster
 from protea.core.operations._calibration_fit import artifact_rows, window_record
 from protea.core.operations._calibration_frame import (
     FitWindow,
@@ -276,25 +275,16 @@ def out_of_fold_scores(fitted: RankerFit, piece: RankerSlice, inputs: ModelInput
     )
 
 
-def stored_booster(store: Any, booster: lgb.Booster, what: dict[str, Any]) -> dict[str, Any]:
-    """Put one booster's model text in the store under its sha256; its entry in the document."""
-    body = booster.model_to_string().encode()
-    sha = hashlib.sha256(body).hexdigest()
-    key = f"model-weights/{KIND}/booster-{sha}.txt"
-    store.put(key, body)
-    return {**what, "uri": key, "sha256": sha, "bytes": len(body)}
-
-
 def booster_entries(store: Any, fitted: RankerFit) -> dict[str, Any]:
     """The full model and the fold models, each stored and named."""
     nested = fitted.nested
     return {
         "full": stored_booster(
-            store, nested.full_model, {"choice": fitted.describe(nested.full_choice)}
+            store, KIND, nested.full_model, {"choice": fitted.describe(nested.full_choice)}
         ),
         "folds": [
             stored_booster(
-                store, fit.model, {"fold": fit.fold, "choice": fitted.describe(fit.choice)}
+                store, KIND, fit.model, {"fold": fit.fold, "choice": fitted.describe(fit.choice)}
             )
             for fit in nested.fold_fits
         ],

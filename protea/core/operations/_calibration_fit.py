@@ -553,9 +553,10 @@ def restored_windows(
     the rows.
 
     ``kind`` is the SOURCE every restored row carries: the kind of the fit being registered.
-    Two mechanisms restore their rows here, the stratum mixture and the router over its members,
-    and a document and an artifact that name different kinds are refused by every reader that
-    holds one to the other, so the kind cannot be a constant of either caller's module.
+    Three mechanisms restore their rows here, the calibrated maximum, the stratum mixture and the
+    router over its members, and a document and an artifact that name different kinds are refused
+    by every reader that holds one to the other, so the kind cannot be a constant of any one
+    caller's module.
     """
     proteins, terms, parts = scored
     pieces: list[SpilledPiece] = []
