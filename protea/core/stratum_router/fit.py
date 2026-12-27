@@ -26,9 +26,12 @@ from protea.core.stratum_router.refusal import RouterUnfittable
 class RouterShape:
     """What the router is trained on and how hard it is allowed to try.
 
-    The defaults are the values the measurement of 2026-12-26 used, and they are here as
-    named fields rather than constants in the code so a fit can state what it chose and a
-    later fit can choose otherwise without an edit.
+    The defaults of the fitting parameters are the values the measurement of 2026-12-26
+    used, and they are here as named fields rather than constants in the code so a fit can
+    state what it chose and a later fit can choose otherwise without an edit. The two
+    reproducibility flags are fields for the same reason, and they are the one exception to
+    that sentence: the measurement was read before they were set, as the package's own
+    docstring says.
     """
 
     rounds: int = 200
@@ -39,8 +42,26 @@ class RouterShape:
     bagging_fraction: float = 0.8
     seed: int = 20261226
     threads: int = 8
+    deterministic: bool = True
+    force_col_wise: bool = True
 
     def parameters(self) -> dict[str, Any]:
+        """What LightGBM is told, including the two flags that keep the fit reproducible.
+
+        ``deterministic`` and ``force_col_wise`` are set because the fit runs on several
+        threads, and without them LightGBM's histogram construction varies with the order
+        the threads finish, so two fits of the same rows with the same seed need not give
+        the same booster. The weights document names every booster by its sha256 and a
+        routed row's explanation is read through the booster that digest names, so a fit
+        that cannot be reproduced from the same rows leaves an explanation nothing can
+        reproduce either.
+
+        Both flags and ``threads`` are reported by ``record`` beside the fitting parameters,
+        because LightGBM writes its whole parameter block into the model text and a stored
+        booster is named by that text's own sha256: were the three of them left out of the
+        document, two fits whose shape blocks read alike would name boosters of different
+        digests with nothing recorded to say what moved them.
+        """
         return {
             "objective": "binary",
             "learning_rate": self.learning_rate,
@@ -52,6 +73,8 @@ class RouterShape:
             "verbose": -1,
             "num_threads": self.threads,
             "seed": self.seed,
+            "deterministic": self.deterministic,
+            "force_col_wise": self.force_col_wise,
         }
 
 
@@ -122,6 +145,9 @@ class RouterFit:
                 "feature_fraction": self.shape.feature_fraction,
                 "bagging_fraction": self.shape.bagging_fraction,
                 "seed": self.shape.seed,
+                "threads": self.shape.threads,
+                "deterministic": self.shape.deterministic,
+                "force_col_wise": self.shape.force_col_wise,
             },
         }
 
