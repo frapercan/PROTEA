@@ -2695,6 +2695,7 @@
       "calibrated_maximum": "校准最大值",
       "own_annotation_ranker": "自身注释排序器",
       "stratum_mixture_weights": "分层混合",
+      "stratum_router_weights": "逐行路由",
       "supervised_head": "监督头",
       "reranker_over_sources": "基于多来源的重排序器"
     }

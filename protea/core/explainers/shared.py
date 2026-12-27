@@ -5,6 +5,11 @@ target's rows (:class:`ExplainedRow`, the stored score and its explanation), how
 were explained (``status``: :data:`COMPUTED`, :data:`STORED` or ``not available:
 <reason>``) and the inputs it read (``explained_by``).
 
+A set written with one explanation per row (``prediction_explanation``) is answered by one
+reader here (:func:`stored_explanations_target`), shared by every explainer: that form is the
+set's and not the family's, so the query and its three answers are the same whichever mechanism
+wrote it.
+
 The inputs an explainer reads (a set's evidence file, the weights its method pins) are
 checked against the sha256 the set or the registry records and parsed once per process:
 :func:`load_checked` keeps them by that sha256 in one cache shared by every explainer,
@@ -42,6 +47,23 @@ STORED_SCORES = text(
     "CROSS JOIN LATERAL unnest(s.go_term_ids, s.scores) AS u(go_term_id, score) "
     "JOIN go_term t ON t.id = u.go_term_id "
     "WHERE s.prediction_set_id = :s AND s.protein_accession = :a"
+)
+
+
+#: A protein's rows of a compact set with the explanation each one stored, when the set was
+#: written with one explanation per row; the rows of a set written without them hold None.
+STORED_EXPLANATIONS = text(
+    "SELECT t.go_id, t.aspect, u.score, e.payload FROM prediction_score s "
+    "CROSS JOIN LATERAL unnest(s.go_term_ids, s.scores) AS u(go_term_id, score) "
+    "JOIN go_term t ON t.id = u.go_term_id "
+    "LEFT JOIN prediction_explanation e ON e.prediction_set_id = s.prediction_set_id "
+    "AND e.accession = s.protein_accession AND e.go_term_id = u.go_term_id "
+    "WHERE s.prediction_set_id = :s AND s.protein_accession = :a"
+)
+#: Whether a set holds any stored explanation at all, which is what says which of the two forms
+#: an explainer answers: one explanation per row, or the compact rows and an evidence file.
+HOLDS_STORED_EXPLANATIONS = text(
+    "SELECT EXISTS (SELECT 1 FROM prediction_explanation WHERE prediction_set_id = :s)"
 )
 
 
@@ -156,11 +178,42 @@ def stored_rows(session: Session, prediction_set_id: Any, accession: str) -> lis
     return highest_first([ExplainedRow(str(g), str(a), float(v), None) for g, a, v in found])
 
 
+def stored_explanations_target(
+    session: Session, prediction_set_id: Any, accession: str
+) -> tuple[str, list[ExplainedRow]]:
+    """A set written with one explanation per row: the target's rows with the ones it stored.
+
+    Shared by every explainer, because the form is the set's and not the family's: a set
+    written before its family's explainer existed holds its rows, and serving them is the same
+    query and the same three answers (:data:`STORED`, no rows, or a row without one) whichever
+    mechanism wrote it.
+    """
+    found = highest_first(
+        [
+            ExplainedRow(str(g), str(a), float(s), w)
+            for g, a, s, w in session.execute(
+                STORED_EXPLANATIONS, {"s": prediction_set_id, "a": accession}
+            )
+        ]
+    )
+    if not found:
+        return not_a_target(accession), []
+    missing = sum(1 for r in found if r.explanation is None)
+    if missing:
+        reason = f"{missing} of the target's {len(found)} rows hold no stored explanation"
+        return not_available(reason), [
+            ExplainedRow(r.go_id, r.aspect, r.score, None) for r in found
+        ]
+    return STORED, found
+
+
 __all__ = [
     "CACHED_BYTES",
     "COMPUTED",
+    "HOLDS_STORED_EXPLANATIONS",
     "NOT_AVAILABLE",
     "STORED",
+    "STORED_EXPLANATIONS",
     "STORED_SCORES",
     "ExplainedRow",
     "ExplainedTarget",
@@ -173,5 +226,6 @@ __all__ = [
     "load_checked",
     "not_a_target",
     "not_available",
+    "stored_explanations_target",
     "stored_rows",
 ]

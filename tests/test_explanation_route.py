@@ -109,6 +109,10 @@ def test_the_registry_picks_the_explainer_by_the_methods_family() -> None:
     assert explainers.explainer_for(_set("native_method", ("count-map",))).name == "count_map"
     mixture = _set("native_method", ("declared-threshold", "stratum-mixture"))
     assert explainers.explainer_for(mixture).name == "stratum_mixture"
+    # A router's method carries its own role beside the members it read, and no other
+    # explainer claims either, so the first match cannot collide with the mixture's.
+    router = _set("native_method", ("calibration-input", "stratum-router"))
+    assert explainers.explainer_for(router).name == "stratum_router"
     assert explainers.explainer_for(_set("native_method", ("regime-calibration",))) is None
     assert explainers.explainer_for(_set("ingested_method", ("count-map",))) is None
     assert explainers.explainer_for(_set("native_method", ("count-map",), "other-1")) is None
