@@ -273,6 +273,12 @@ def test_a_code_not_named_by_its_donors_is_its_native_code_through_the_image() -
         "count-map-families-permissive-lexico-93k-own-graph-container": (
             "count-map-families-permissive-lexico-93k-own-graph-accession-grid"
         ),
+        "count-map-themes-lexico-final-own-graph-container": (
+            "count-map-themes-lexico-final-own-graph-accession-grid"
+        ),
+        "count-map-families-permissive-lexico-final-own-graph-container": (
+            "count-map-families-permissive-lexico-final-own-graph-accession-grid"
+        ),
     }
 
 

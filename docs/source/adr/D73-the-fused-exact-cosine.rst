@@ -1,5 +1,5 @@
 ADR-D73: The fused exact cosine: one configuration whose search adds its components' exact cosines by weight
-==========================================================================================================
+============================================================================================================
 
 :Status: Proposed (2026-12-05). The author chose the sum of exact cosines on 2026-12-05
          ("Suma de cosenos exactos"), as recommended; the text waits for his reading.

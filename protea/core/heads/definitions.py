@@ -392,10 +392,14 @@ CANONICAL_EMBEDDING_BASE = "52f3d682-73fd-5c6b-aac0-dd060c3bb800"
 #: without an entry has no method code, so a head fitted on it is refused rather than named
 #: ad hoc: a base is named here before a head fitted on it is applied. Ankh base cut at 1,022
 #: tokens (``ankh_base``), the base of the first heads the ladder read, is
-#: ``ankh-base-1022-tokens``.
+#: ``ankh-base-1022-tokens``. The own segment encoder, label-free and free of protein
+#: language models, is ``own-segment-encoder-3a7084d93812``, after the configuration its
+#: bank is named by: a head over it answers what the representation is worth at one cut
+#: when every other input of the fit is held identical.
 EMBEDDING_BASE_CODE: dict[str, str] = {
     CANONICAL_EMBEDDING_BASE: "",
     "e7ba37da-c18d-5261-b5b4-49a3093d9d4d": "ankh-base-1022-tokens",
+    "74f0649b-87ff-54ad-8b5f-edab17082b73": "own-segment-encoder-3a7084d93812",
 }
 
 

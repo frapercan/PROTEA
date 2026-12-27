@@ -1,5 +1,5 @@
 ADR-D54: Model weights in one registry, uploaded or registered, and used from the instrument
-=========================================================================================
+============================================================================================
 
 :Status: Accepted
 :Accepted: 2026-11-08

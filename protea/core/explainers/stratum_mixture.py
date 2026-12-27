@@ -60,19 +60,19 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from protea.core.explainers.shared import (
     COMPUTED,
+    HOLDS_STORED_EXPLANATIONS,
     NOT_AVAILABLE,
     STORED,
     ExplainedRow,
     ExplainedTarget,
-    highest_first,
     load_checked,
     not_a_target,
     not_available,
+    stored_explanations_target,
     stored_rows,
 )
 from protea.core.method_write import artifact_store, revisions_of
@@ -146,40 +146,6 @@ def _pinned_table(session: Session, pset: PredictionSet) -> ModelWeights:
                     raise NotAMixtureSet(f"the weights pinned by set {pset.id} are not a mixture")
                 return weights
     raise NotAMixtureSet(f"the mixture pinned by set {pset.id} is not registered as pinned")
-
-
-_STORED_EXPLANATIONS = text(
-    "SELECT t.go_id, t.aspect, u.score, e.payload FROM prediction_score s "
-    "CROSS JOIN LATERAL unnest(s.go_term_ids, s.scores) AS u(go_term_id, score) "
-    "JOIN go_term t ON t.id = u.go_term_id "
-    "LEFT JOIN prediction_explanation e ON e.prediction_set_id = s.prediction_set_id "
-    "AND e.accession = s.protein_accession AND e.go_term_id = u.go_term_id "
-    "WHERE s.prediction_set_id = :s AND s.protein_accession = :a"
-)
-_HOLDS_STORED_EXPLANATIONS = text(
-    "SELECT EXISTS (SELECT 1 FROM prediction_explanation WHERE prediction_set_id = :s)"
-)
-
-
-def _legacy(
-    session: Session, pset: PredictionSet, accession: str
-) -> tuple[str, list[ExplainedRow]]:
-    """A set written with one explanation per row: the target's rows with the ones it stored."""
-    found = highest_first(
-        [
-            ExplainedRow(str(g), str(a), float(s), w)
-            for g, a, s, w in session.execute(_STORED_EXPLANATIONS, {"s": pset.id, "a": accession})
-        ]
-    )
-    if not found:
-        return not_a_target(accession), []
-    missing = sum(1 for r in found if r.explanation is None)
-    if missing:
-        reason = f"{missing} of the target's {len(found)} rows hold no stored explanation"
-        return not_available(reason), [
-            ExplainedRow(r.go_id, r.aspect, r.score, None) for r in found
-        ]
-    return STORED, found
 
 
 def _path_of(stratum: str) -> LeafPath:
@@ -314,8 +280,8 @@ def explain_target(
         raise NotAMixtureSet(f"prediction set {prediction_set_id} not found")
     weights = _pinned_table(session, pset)
     by: dict[str, Any]
-    if session.execute(_HOLDS_STORED_EXPLANATIONS, {"s": pset.id}).scalar_one():
-        status, rows = _legacy(session, pset, accession)
+    if session.execute(HOLDS_STORED_EXPLANATIONS, {"s": pset.id}).scalar_one():
+        status, rows = stored_explanations_target(session, pset.id, accession)
         by = {"explainer": "prediction_explanation", "inputs": {}}
     else:
         scores = stored if stored is not None else stored_rows(session, pset.id, accession)

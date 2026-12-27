@@ -2,7 +2,123 @@
 
 ## Unreleased
 
+### Added
+
+- **A gate against the measure's name written beside a figure without saying which measure**
+  (`scripts/check_measure_is_named.py`, wired into the lint workflow). Six measures share the
+  name "Fmax" in these sources: the evaluator's grid maximum, its weighted variant, the
+  thresholded `f_micro_w` the measurement contract declares primary, the panel's headline, a
+  competition's own figure, and the lab instrument that scores without closing the graph.
+  `concepts.json` already records the conflict ("Weighted Fmax names two measures; the headline
+  of the panel differs from the platform's"), so a number written as "Fmax 0.7291" cannot be
+  read, compared or subtracted.
+
+  The rule: the name is bare when it sits on a line beside a figure of this measure and nothing
+  on that line says which one. The word is fine as an identifier, and fine in prose quoting no
+  figure. A figure means a decimal below one or a percentage, which is what a score on this
+  metric is; a version number is deliberately not a figure, and the gate's docstring says so
+  rather than leaving the limit unstated.
+
+  The 2026-12-24 cleanup (#1506) named 109 bare uses across the documentation and left nothing
+  guarding them. Four figures the record itself identifies are now named with the stored key
+  (`D38` twice, `architecture/orchestration`, `insights`); twelve on historical and sealed pages
+  are listed in the allowlist with the reason each cannot be restated without re-reading the
+  frame it was taken on. An allowlist entry is keyed on the line's exact text, so editing the
+  line retires the entry and forces it to be looked at again, and a test asserts every entry
+  still matches a real line, still holds a name and a figure, and still carries a reason.
+
+- **The router**, a mechanism beside the stratum mixture rather than inside it
+  (`protea/core/stratum_router/`, ADR-D76). The mixture weights the members per stratum, so it
+  answers every row of a stratum alike; the router reads a row's whole member vector and the shape
+  of that vector, one booster per fold for the out-of-fold image a threshold is declared on and one
+  over every fitting row for an apply, trained against the label with the information accretion as
+  the row's weight, masked by `fitting` exactly as the mixture's own loss masks it so both read
+  the same rows. A fold with no booster is refused rather than scored 0, and a member whose label
+  is one of the shape columns is refused by name.
+
+  `fit_stratum_router` fits it on the fitting windows, assembling its rows through the mixture's own
+  window machinery over the same members, artifacts, windows and fold assignment, so the two
+  mechanisms are read against each other and not against two different assemblies of the rows. The
+  boosters are stored as LightGBM model text under their own sha256 and name their columns, the
+  members followed by the shape of their vector, so an apply can refuse a model that does not read
+  that fit's members in that fit's order. `export_inputs` is supported; a cluster stage's fit is
+  refused, since there is no cluster script for the router. The weights kind is
+  `stratum_router_weights`, and its fitted method is `stratum-router`.
+
+  Nothing existing changes behaviour. The mixture's fit context now takes the payload of a fit over
+  members (`OverMembersPayload`, the new shared base) and the two steps that are the mixture's own,
+  its fit and its table header, take the weighting as an argument from the caller that holds the
+  concrete payload.
+
+  Why a second mechanism and not a third `weighting`: `simplex` and `one_member_per_stratum` both
+  produce weights per stratum and the apply multiplies by them, while a router produces no weights.
+
+  Measured, and it does NOT beat the strongest member. Out of fold on the three fitting windows,
+  two readings that share no code agree in the fourth decimal: the fitted documents' own per-cell
+  blocks, which are evaluator grade, put `trees_over_sources` at 0.4016 on the flat mean of the
+  nine cells and the router at 0.3977; the candidate rows under the evaluator's estimator put them
+  at 0.4282 and 0.4242. The router is -0.0039 and -0.0040 behind, winning four cells of nine in
+  both and losing most where the trees are strongest. It is also -0.0069 behind the champion
+  mixture, which reads 0.4046 on the same cells and takes eight of the nine from it; that mixture
+  needed no new fit, resolving by content to a record registered on 2026-12-13 under this fit's
+  own fold digest. The router does beat the maximum over the thirteen, +0.0279 on the nine cells,
+  and that maximum is itself below the best single member, so the router is last of the three
+  mechanisms. Its shape was never tuned while the mixture chooses its own per outer fold, which is
+  a real asymmetry in the mixture's favour.
+
+  This entry said +0.0897 and +0.0885 "against always taking the strongest member" until
+  2026-12-27. The member was `nearest_neighbour`, the second weakest of the thirteen: the reading
+  scripts wrote the members in the payload's order and indexed the export's probability columns
+  with it, while those columns are in the context's order, which is alphabetical. The export
+  records its own order and the script did not read it. See ADR-D76 for how it surfaced.
+
+  What motivates the mechanism, and is unaffected because those tables are keyed by member name:
+  the whole mixture is worth +0.0035 over its dominant member alone, the per-protein oracle over
+  the same five members is 0.4849 against the mixture's 0.4223 and over thirteen members 0.5424,
+  while mixing those thirteen moves the mixture by +0.0008. Members that add nothing to a mixture
+  nearly double the ceiling of a router; this router does not reach into that room.
+
+  `apply_stratum_router` applies it to a window: every (target, term) a member proposes is
+  answered from that row's whole member vector by the booster over every fitting row, verified
+  against the sha256 the weights document records and refused unless it reads that fit's members
+  in that fit's order; the hierarchy is restored after scoring and one compact set is written
+  under the fitted method, with the booster in the set's `input_artifacts` and the facts behind
+  every row in one evidence parquet (`accession`, `go_id`, `leading_member`, `score`,
+  `routed_score`, `member_probabilities`, with the members, the router code's sha256, the
+  booster's sha256 and the LightGBM version in its schema metadata). The shape summaries are not
+  stored, since they are a row-wise function of the stored vector. It reads its members through
+  the mixture's own `member_rows`, so a window's members are assembled one way for both
+  mechanisms, and it reads **no stratum, so no identity band and no length band**: it answers a
+  window the mixture's apply refuses for want of a placement, and on such a window the two are
+  not comparable. `stratum_router_weights` joins the coverage guarantee's `FINAL_KINDS`, so a
+  recipe may deliver a router as its final arm in the mixture's place.
+
+  `protea.core.explainers.stratum_router` explains a router's rows on request and is registered
+  in `EXPLAINERS`, so the kind no longer says it explains and answers that no explainer exists.
+  It recomputes each of a target's rows from the pinned booster and the evidence parquet, both
+  checked against their sha256, and checks the recomputed routed score and leading member
+  against the ones the parquet records; it answers `not available` with the stored scores when an
+  input cannot be read, when the booster is not the one the set records, or when the running
+  router code or LightGBM version is not the one that wrote the numbers, the library's version
+  being part of the explaining code here because the numbers come from the library. A mixture
+  names the weights that mixed a row; a router has none, so a row names the vector it was
+  answered from, the shape of that vector, the score the booster gave it, and what the same
+  booster gives the same row with each member muted, with the member whose muting lowers it most
+  named as the one the row is answered from. Muting is not a decomposition and the deltas do not
+  sum to the score; LightGBM's `pred_contrib`, which would decompose it, is neither stored nor
+  served, because it is exactly recomputable from the stored vector and the pinned booster.
+
+  Two pieces move so nothing is squeezed to fit: the reader of a set written with one explanation
+  per row is lifted into `protea.core.explainers.shared`, since that form is the set's and not
+  the family's and both explainers answer it the same way, and the evaluator's rows of the
+  operation catalog move to `protea.core.operation_catalog_evaluation` with the one spec they
+  share, which takes the catalog back under its size gate and gives the domain a module of its
+  own. The router's apply waits in `AWAITING_A_CONCEPT` with the concept proposed for its fit.
+
 ### Behaviour changes
+
+* **calibration, when the consensus is the rule and when the maximum is:** the recipe takes the per-term maximum over the sub-sources because homology and embeddings both encode sequence similarity, so reading them as independent evidence would be over-confident. That reason is a claim, and it has now been measured. `consensus`, already in the module as GOLabeler's ensemble, is the noisy-OR of the same calibrated probabilities and is at or above the maximum on every row for any scores in [0, 1] and any number of sub-sources, which a new test pins, so it only adds mass and the pooled estimator prices that mass at half the cell's own F. Against the champion plus a supervised head the added mass clears that bar at all three fitting windows: +0.0029 at 160 to 194 (95 % interval [+0.0008, +0.0053], positive in 99.7 % of 2,000 paired bootstrap replicates over the targets), +0.0058 at 177 to 205 ([+0.0029, +0.0079], 100.0 %) and +0.0052 at 194 to 211 ([+0.0020, +0.0079], 100.0 %), as the flat mean of the nine cells, with the reconstruction gated first at every window against the published cells to four decimals. Against the champion plus the alignment arm it is a coin and is not claimed: -0.0001, +0.0010 and +0.0034, positive in 7, 5 and 6 cells of nine. The platform has since run the pair over the recipe's whole stack, which is the reading to prefer, since it is the platform's own pipeline rather than two files combined beside it: one fit of 25 calibrated sub-sources under each rule, from the same out-of-fold artifacts, the same fold assignment and the same three fitting windows, where the consensus reads 0.3958 against the maximum's 0.3819, +0.0140 and positive in 8 of 9 cells, at +0.0132 with a 95 % interval of [+0.0064, +0.0202] over 2,000 paired replicates, both reconstructions gated against the published means. Which aspect the gain lands in does NOT carry between the two readings and is a property of the sub-sources combined rather than of the rule: LK/CCO and LK/MFO over the whole stack, the biological-process cells over the two-arm pair, with PK/MFO weakest in both. On that stack `weighted_vote_by_out_of_fold_average_precision` is above both at 0.3998, and it fits a weight per sub-source and aspect where the consensus fits nothing. The two arms separate exactly along the sentence that justifies the maximum, since a head states a trained classifier's calibrated probability while the alignment arm presses bit scores into [0, 1] and reads the sequence similarity the champion already reads; and the gain sits in biological process at every window, where several partly independent routes reach one term, while molecular function is a coin everywhere. No behaviour changes and no rule is added: the recipe still declares the maximum, both rules were already reachable and both are parameter-free, and what is recorded is the condition under which each is the right one, in `protea.core.calibration.maximum` and on the evaluation page beside the identity gate.
+* **count map, method runtime:** the runtime declares lexico-final's two count maps beside lexico-93k's: `count-map-themes-lexico-final-own-graph-container` and `count-map-families-permissive-lexico-final-own-graph-container`. Each reproduces its native code, read by accession at the grid floor on a window of the own-graph frame (`count-map-<units>-lexico-final-own-graph-accession-grid`), and has the bundle files, reading and resources of lexico-93k's maps. lexico-final is the other lexicon the full run may read the count map with (ADR-D65, decision 5). Before this, a native set of a lexico-final map could not leave for the image: `export_bundle_inputs` refused it, since the runtime declared no image-run method that reproduces its code. Nothing else changes: the native operation, the bundle's files and the predict path are the ones lexico-93k's maps use.
 
 * **observation model, each transition attributed to the world or to the instrument:** a new package, `protea.core.observation_model`, attributes every event of every atomic step of a knowledge presence store (gain, loss, evidence upgrade or downgrade, recoded, censored, and a key's relation-class change, counted as `relation_class_changed` and never a gain, a loss or a target, invariant 40) to the world or to the instrument it was read with, deterministically (the design addendum on the history of the ontology and of the annotation set, section 6; decision B10 (a)). One primary class per event comes from the first rule of a fifteen-row table that matches it, with the bitmask of every matching rule and of fourteen flags (invariant 45); the rules read the store's side tables, the member histories and the ontology history store at or before each step's later snapshot (invariant 46). Rules 4 and 5 hold at a declared scope step or format seam itself; a coarser step that contains one carries the flag `seam_inside_step`. Rule 7 reads the supporting keys' direct ids, the taxon constraints of either layer (one that moves between the layers is none), and the gain half of a migration only off the cut axis, paired with a key lost on the term merged away. The published lag of a mapping event is counted per source and direction, from the fact's latest publication for a gain and from the first release that no longer publishes it for a loss (`unpublished_at_step` when no release at or before the step gives it). Each instance writes its instrument history (the declared rows I01 to I42, reporting only, beside the rows measured from its own steps), each step's instrument state, a check of every declared seam (invariant 47; a seam unabsorbed on any of its steps is unabsorbed, and each seam's own comparison of 6.3 is named as not yet checked), the review list of `unattributed` and `unresolved` pairs and the effect of the rule order; the own-axis graph-only gains are counted by the ontology event that caused them, `unexplained` when none did (invariant 33). The inputs the stores do not yet hold (the declared GO release of a GAF header, the taxon lineage of a constraint, member ids outside UniProtKB, the annotation-rule history) are named in the store as departures awaiting the author's word. The three arms of S12c are declared as data, with no architecture chosen. A new operation, `attribute_knowledge_transitions` (`protea.training`), writes these files for one instance of a declared store, the own axis included when an ontology history store is given (`ontology_history_uri`); the cluster's observation attribution job (`deploy/cluster/observation_model.sh`, `python -m protea.core.observation_model.build`) builds the observation store, `observation/<mark>/<manifest sha256>/`, for every instance of a store, own axis included, writing each instance's rows as soon as it is observed and staging its files in a folder of its own process that a failed build removes; its manifest names its kind and the two stores it read by their manifest sha256, as `load_observation_store` reads them. The slices and the own-axis steps run in processes sized from a probe of the heaviest, as the transition counts are (`protea.core.knowledge_presence.sized_work`, shared with `count_steps`), unless a count is given (`PROCESSES` of the job, `sized` by default in the build; `PROTEA_KNOWLEDGE_TRANSITION_PROCESSES` for the operation), and the build reports each sizing and its own peak. The window frame's rules that need no database move to `protea.core._own_graph_truth` (and the evaluation delta to `protea.core._evaluation_delta`), re-exported where they were, so the cluster job reads the own axis with the builder code alone. Nothing is filtered: the scored truth, the evaluator's windows and the construction check are unchanged with and without an observation store (invariant 48). The builder list adds the package and the modules it reads, so stores built from earlier builder files are refused by the running revision (invariant 28).
 

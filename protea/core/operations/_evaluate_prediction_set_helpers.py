@@ -22,6 +22,10 @@ from protea.core.utils import job_id_from_payload
 from protea.infrastructure.orm.models.annotation.evaluation_result import (
     EvaluationResult,
 )
+from protea.infrastructure.orm.models.annotation.information_accretion_set import (
+    InformationAccretionSet,
+)
+from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.embedding.go_prediction import GOPrediction
 
 
@@ -34,6 +38,7 @@ def artifacts_record(
     digests: dict[str, str],
     shared_inputs: dict[str, dict[str, str]] | None = None,
     rebuilt_on_demand: dict[str, str] | None = None,
+    verified_inputs: dict[str, dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """What a result records about the files it wrote: each key and its sha256.
 
@@ -49,13 +54,64 @@ def artifacts_record(
     to the sha256 a copy rebuilt from the prediction set must have):
     :mod:`protea.core.operations._evaluation_inputs`. Neither is in ``keys``,
     so deleting a result never deletes an input another result reads.
+
+    Since 2026-12-26 the inputs the run verified but does not own are recorded
+    under ``verified_inputs``: :func:`verified_inputs_record`. Also not in
+    ``keys``, for the same reason.
     """
     return {
         "keys": list(digests),
         "sha256": dict(digests),
         "shared_inputs": dict(shared_inputs or {}),
         "rebuilt_on_demand": dict(rebuilt_on_demand or {}),
+        "verified_inputs": dict(verified_inputs or {}),
     }
+
+
+def verified_inputs_record(
+    snapshot: OntologySnapshot,
+    ia_set: InformationAccretionSet | None,
+) -> dict[str, dict[str, str]]:
+    """The inputs a run verified by digest and does not stage under the result.
+
+    ``shared_inputs`` holds the files the evaluator writes into the tempdir and
+    uploads under their own digest. The ontology and the information accretion
+    table are neither written by the run nor owned by it: each already lives in
+    the store under its own row, and ``resolve_obo`` and ``resolve_ia_from_set``
+    verify the bytes against the sha256 that row records before cafaeval reads
+    them. Until now that check left no trace in the result, so a figure could
+    name the file it was read from and its digest, and still not say WHICH
+    ONTOLOGY propagated its terms or WHICH ACCRETION TABLE weighted its
+    ``f_micro_w`` -- the two inputs that decide what the number means. The
+    provenance was reachable only by walking ``evaluation_set.pivot_snapshot_id``
+    and trusting that the run used the row it names. Recorded here instead, each
+    with the identity its bytes were verified against.
+
+    A caution for whoever checks these bytes: ``obo_sha256`` is the digest of
+    the UNCOMPRESSED OBO, while the artifact under ``obo_uri`` is stored
+    gzipped. Hashing the stored object will not reproduce it; hash what the
+    download yields, as ``resolve_obo`` does.
+
+    An IA passed as a path (``ia_file``) has no row and no recorded digest, so
+    it is absent here rather than guessed, and a snapshot loaded before ADR-D47
+    has no archived OBO, so the ontology is absent for those runs too. Absence
+    is the honest record of an input whose bytes nothing pinned.
+    """
+    record: dict[str, dict[str, str]] = {}
+    if snapshot.obo_uri and snapshot.obo_sha256:
+        record["go.obo"] = {
+            "uri": str(snapshot.obo_uri),
+            "sha256": str(snapshot.obo_sha256),
+            "ontology_snapshot_id": str(snapshot.id),
+            "obo_version": str(snapshot.obo_version),
+        }
+    if ia_set is not None:
+        record["ia.tsv"] = {
+            "uri": str(ia_set.artifact_uri),
+            "sha256": str(ia_set.content_sha256),
+            "information_accretion_set_id": str(ia_set.id),
+        }
+    return record
 
 
 # Namespace labels used by cafaeval OBO parser. The full names come from

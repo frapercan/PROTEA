@@ -25,15 +25,13 @@ Two series share the register. The **implementation records** ``001`` to
 ``009`` are runtime, data model and operational choices found while building
 PROTEA, numbered in the order they were found and written in the MADR template
 (Status, Context, Decision, Consequences). The **strategic records** ``D1`` to
-``D75`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
+``D76`` are plan-level decisions: ``D1`` to ``D31`` were taken in the master
 plan revision 3 (2026-05-05), and the later ones were added as the work
 progressed, each with its own date.
 
-Four numbers have no record here: ``D32`` and ``D33`` were never written,
+Three numbers have no record here: ``D32`` and ``D33`` were never written, and
 ``D66`` is a draft, `pull request #1294
-<https://github.com/frapercan/PROTEA/pull/1294>`_, and ``D69`` (two learned
-combiners and the world model) is a draft of the experimentation route, merged
-once the author reads it.
+<https://github.com/frapercan/PROTEA/pull/1294>`_.
 
 .. list-table:: Statuses
    :header-rows: 1
@@ -421,12 +419,13 @@ The repositories, the thesis and its review.
 Proposed
 --------
 
-The work in progress follows the first three records, and the author keeps them
-proposed until the experimentation route reads them on the toy windows. He accepted
-the decisions of the fourth on 2026-11-30, chose those of the fifth on 2026-12-04 and
-2026-12-05, the storage of the sixth on 2026-12-05, and the two questions of the last,
-the knowledge presence store as a declared set, on 2026-12-14; their texts wait for
-his reading.
+The work in progress follows ``D63``, ``D64``, ``D65`` and ``D69``, and the author
+keeps them proposed until the experimentation route reads them on the toy windows. He
+accepted the decisions of ``D70`` on 2026-11-30, chose those of ``D71`` on 2026-12-04
+and 2026-12-05, the storage of ``D72`` on 2026-12-05, and the two questions of
+``D73``, the knowledge presence store as a declared set, on 2026-12-14; their texts
+wait for his reading. The records are named here instead of counted, so that adding
+one does not silently move what every ordinal points at.
 
 .. list-table::
    :header-rows: 1
@@ -450,6 +449,11 @@ his reading.
        <D65-the-explainable-sources-of-a-cut>`
      - Methods and method families
      - 2026-11-17
+   * - D69
+     - :doc:`Two learned combiners and the world model at the top of the ladder
+       <D69-two-learned-combiners-and-the-world-model>`
+     - The literature ladder
+     - 2026-11-28
    * - D70
      - :doc:`One method interface: a runtime image per revision, three verbs,
        bundles in compartments <D70-one-method-interface>`
@@ -482,6 +486,11 @@ his reading.
        <D75-the-history-of-the-ontology-the-mappings-and-the-annotation-set>`
      - Cluster file stages
      - 2026-12-15
+   * - D76
+     - :doc:`The router reads the members per row, where the mixture weights them
+       per stratum <D76-the-router-reads-the-members-per-row>`
+     - Cluster file stages
+     - 2026-12-26
 
 History
 -------
@@ -756,9 +765,11 @@ Process records of a closed phase
    D65-the-explainable-sources-of-a-cut
    D67-the-literature-ladder
    D68-the-public-instance-follows-develop
+   D69-two-learned-combiners-and-the-world-model
    D70-one-method-interface
    D71-the-standardised-residue-words-retrieved-exactly
    D72-the-lexicon-theme-mass-stored-sparse
    D73-the-fused-exact-cosine
    D74-the-knowledge-presence-store-is-a-declared-set
    D75-the-history-of-the-ontology-the-mappings-and-the-annotation-set
+   D76-the-router-reads-the-members-per-row

@@ -59,7 +59,7 @@ What a node needs
   budget a few gigabytes of disk and a slow first run.
 
 The declared revision is the contract
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 A node must run the same code the server runs, and "the same code" is a
 specific commit rather than a branch. The server publishes it in a tracked file

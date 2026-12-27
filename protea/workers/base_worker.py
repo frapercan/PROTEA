@@ -262,7 +262,7 @@ class BaseWorker:
         keeps a long single-threaded job off the reaper's expired-lease radar
         even when the heartbeat thread starves under GIL contention. The
         ``leased_until IS NOT NULL`` guard leaves a deferred coordinator's
-        deliberately cleared lease untouched (kept alive by child *.done
+        deliberately cleared lease untouched (kept alive by child ``*.done``
         events); the consumer stops the heartbeat once ``handle_job`` returns,
         so this only runs mid-operation. Fresh session, non-fatal on error.
         """

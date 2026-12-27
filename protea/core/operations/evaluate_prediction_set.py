@@ -192,6 +192,7 @@ from protea.core.operations._evaluate_prediction_set_helpers import (  # noqa: F
     artifacts_record,
     build_result_row,
     eval_artifact_key,
+    verified_inputs_record,
 )
 from protea.core.operations._evaluate_prediction_set_payload import EvaluatePredictionSetPayload
 from protea.core.operations._evaluate_prediction_set_scale import read_and_report
@@ -218,6 +219,9 @@ from protea.core.operations._method_score_predictions import refuse_unless_score
 from protea.core.operations.seal_evaluation_frames import seal_one
 from protea.core.utils import contract_payload
 from protea.infrastructure.orm.models.annotation.evaluation_set import EvaluationSet
+from protea.infrastructure.orm.models.annotation.information_accretion_set import (
+    InformationAccretionSet,
+)
 from protea.infrastructure.orm.models.annotation.ontology_snapshot import OntologySnapshot
 from protea.infrastructure.orm.models.embedding.prediction_set import PredictionSet
 from protea.infrastructure.settings import load_settings
@@ -521,8 +525,19 @@ class EvaluatePredictionSetOperation:
             results = evaluate_all_settings(ctx=run_data, emit=emit)
             self._record_outside(results, ctx.inputs)
             stored = self._upload_artifacts(ctx.artifact_store, ctx.result_id, artifacts_root, emit)
+            # The ontology and the accretion table were verified by digest as they
+            # were resolved; the result has to say WHICH ones, or a figure cannot
+            # name what propagated and what weighted it (verified_inputs_record).
+            ia_set = (
+                session.get(InformationAccretionSet, uuid.UUID(p.information_accretion_set_id))
+                if p.information_accretion_set_id
+                else None
+            )
             results["artifacts"] = artifacts_record(
-                stored.owned, stored.shared_inputs, stored.rebuilt_on_demand
+                stored.owned,
+                stored.shared_inputs,
+                stored.rebuilt_on_demand,
+                verified_inputs_record(ctx.inputs.snapshot, ia_set),
             )
             results["terms_of_interest"] = terms_of_interest_record(
                 ctx.inputs.toi_rule, ctx.inputs.toi_go_ids, run_data.toi_path

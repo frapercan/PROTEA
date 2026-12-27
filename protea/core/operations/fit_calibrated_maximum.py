@@ -90,9 +90,8 @@ from protea.core.operations import _calibration_records as records
 from protea.core.operations._calibration_fit import (
     ASPECT_CODES,
     FitCodes,
-    SpilledPiece,
     WindowLookups,
-    restored_piece,
+    restored_windows,
     row_targets,
     window_record,
 )
@@ -512,30 +511,6 @@ def fit_rule(
     return fitted, combination_records(fitted, stacked_rows.rows, stacked_rows.fitting)
 
 
-def restored_windows(
-    ctx: MaximumContext,
-    scored: tuple[np.ndarray, np.ndarray, Sequence[WindowPart]],
-    out_of_fold: np.ndarray,
-    workdir: Path,
-) -> list[SpilledPiece]:
-    """One window at a time, its rows' out-of-fold scores restored and written to a file.
-
-    ``scored`` is each stacked row's protein and term codes and each window's span. A
-    window's restored scores are written as a piece of the out-of-fold artifact to
-    ``workdir / "out_of_fold"``; nothing returned holds the rows.
-    """
-    proteins, terms, parts = scored
-    pieces: list[SpilledPiece] = []
-    for part in parts:
-        window = slice(part.start, part.stop)
-        piece = restored_piece(
-            part.fit, KIND, ctx.codes, (proteins[window], terms[window], out_of_fold[window])
-        )
-        pieces.append(piece.spill(workdir / "out_of_fold" / str(part.fit.window.id)))
-        del piece
-    return pieces
-
-
 def document(ctx: MaximumContext, block: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
     """The weights document of a rung-8 fit."""
     p, instance = ctx.p, ctx.instance
@@ -635,7 +610,7 @@ class FitCalibratedMaximumOperation:
             # The windows read each row's codes and out-of-fold score only, and the codes and
             # scores go before the windows are evaluated from their files.
             codes = (scored.proteins, scored.terms, scored.parts)
-            pieces = restored_windows(ctx, codes, scored.out_of_fold, root)
+            pieces = restored_windows(ctx.codes, KIND, codes, scored.out_of_fold, root)
             del scored, codes
             block = declared_thresholds(pieces, ctx.codes, root / "grids")
             artifact = artifact_of(pieces, ctx.codes, instance.folds)

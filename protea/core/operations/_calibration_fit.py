@@ -35,7 +35,7 @@ on a node whose temporary folder is a tmpfs, files there are memory too.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -538,6 +538,41 @@ def restored_piece(
     )
 
 
+def restored_windows(
+    codes: FitCodes,
+    kind: str,
+    scored: tuple[np.ndarray, np.ndarray, Sequence[Any]],
+    scores: np.ndarray,
+    workdir: Path,
+) -> list[SpilledPiece]:
+    """One window at a time, its rows' out-of-fold scores restored and written to a file.
+
+    ``scored`` is each stacked row's protein and term codes and each window's span. A
+    window's restored scores are written as a piece of the out-of-fold artifact to
+    ``workdir / "out_of_fold"``, as the calibrations keep theirs; nothing returned holds
+    the rows.
+
+    ``kind`` is the SOURCE every restored row carries: the kind of the fit being registered.
+    Three mechanisms restore their rows here, the calibrated maximum, the stratum mixture and the
+    router over its members, and a document and an artifact that name different kinds are refused
+    by every reader that holds one to the other, so the kind cannot be a constant of any one
+    caller's module.
+    """
+    proteins, terms, parts = scored
+    pieces: list[SpilledPiece] = []
+    for part in parts:
+        window = slice(part.start, part.stop)
+        piece = restored_piece(
+            part.fit,
+            kind,
+            codes,
+            (proteins[window], terms[window], scores[window]),
+        )
+        pieces.append(piece.spill(workdir / "out_of_fold" / str(part.fit.window.id)))
+        del piece
+    return pieces
+
+
 def artifact_rows(fit: FitWindow, label: str, scores: pa.Table, folds: FoldAssignment) -> pa.Table:
     """A window's restored out-of-fold scores as rows of the out-of-fold artifact."""
     proteins = [str(p) for p in scores["protein_accession"].to_pylist()]
@@ -584,6 +619,7 @@ __all__ = [
     "coverage_record",
     "protein_spans",
     "restored_piece",
+    "restored_windows",
     "row_targets",
     "scoring_columns",
     "window_record",

@@ -12,7 +12,7 @@ ADR-D38: Defer neural-head champion; pivot to curated dataset packaging
 .. note::
 
    Superseded on the champion designation. Decision point 2 below named the
-   binary-label LightGBM booster (``prostt5``, k=5, NK+LK Fmax 0.7291 on the
+   binary-label LightGBM booster (``prostt5``, k=5, NK+LK cafaeval ``fmax`` 0.7291 on
    v226 frame) as the methodological champion reported in the thesis. That
    designation is retired: the sealed champion is the learned k-WTA retrieval
    encoder ``d8979601`` at ``f_micro_w`` 0.40765 on the leakage-free v227 to
@@ -27,7 +27,7 @@ Context
 
 By 2026-05-24 the reranker track had produced a publishable LightGBM champion
 (three-seed replication labelled ``binary-multiseed`` in the lab run log,
-axis tuple below): NK+LK cafaeval Fmax **0.7291 ± 0.0028** on
+axis tuple below): NK+LK cafaeval ``fmax`` **0.7291 ± 0.0028** on
 ``bench-v1-K5-v226-lineage-prostt5`` (NK+LK CIs strictly positive at 95%,
 LB.3 paired bootstrap N=10000).
 

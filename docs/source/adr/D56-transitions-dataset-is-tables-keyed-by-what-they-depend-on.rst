@@ -48,7 +48,7 @@ query, a neighbour's state is N by M, and a vocabulary key is one per sequence.
 None of the three is a column on a pair.
 
 Decision: ten tables, each keyed by what it actually depends on
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 One ``Dataset`` row, one manifest, ten parquets. Eight when this record was
 accepted; ``window_terms_out`` and ``residue_refs`` were added on 2026-11-08
@@ -216,7 +216,7 @@ whose leakage rule was evaluated against a release nobody declared cannot say
 what it is leak-free with respect to.
 
 Two tables are keyed by the cut alone, and need no windows
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Noted 2026-11-08, because it was missed. ``terms`` and ``term_ancestors``
 depend on no window: they are the vocabulary a model may name and the
@@ -240,7 +240,7 @@ joins to nothing. On this axis there are none, and the filter is what keeps
 that a fact rather than an assumption.
 
 The closure follows the same relations that closed the gains
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Asked by the laboratory on 2026-11-08, because the model's ontology smoothing
 must use the same graph the truth was closed under or it would smooth over a
@@ -255,7 +255,7 @@ re-reading the relation list, for the reason the terms-of-interest test does: a
 second copy of the filter would agree until it did not.
 
 ``residue_refs`` covers the whole bank, and its key is not the name
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Noted 2026-11-08. It is a third table that depends on no window, so it joins
 the two above in needing no window list: it covers the WHOLE bank rather than a
@@ -300,7 +300,7 @@ grouping. Summarising the bank's codes means reading those 90,4 GB, which is
 computation rather than reference, so it waits on where that computation runs.
 
 The vectors are verified, never quoted
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``terms`` carries ``vector_uri`` and ``vector_sha256`` for the axis's
 text-embedding artefact, and the writer FETCHES those bytes and checks the
@@ -316,7 +316,7 @@ nobody on this side could check, which is the defect this project has spent a
 week closing.
 
 The leakage rule is applied when the bundle is BUILT
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Added 2026-11-08, after it was needed. A window whose ``t'`` is after
 ``cut_version`` cannot train a model cut there: its gain is in the model's
@@ -342,7 +342,7 @@ leak into the long validation window, ``cut_version`` has to be at or before
 the release that window opens on.
 
 ``gains`` shares the query population, and that is a guard
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Noted 2026-11-08, when the table was written. ``queries`` excludes a protein
 with no stored sequence, because the exported FASTA excludes it and the
@@ -376,7 +376,7 @@ a final sort: windows in order, strata in their declared order, queries sorted,
 terms sorted.
 
 The window is the join key, and it is the full id
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The loader joins ``window_terms_out`` to ``queries`` on ``window`` as text. If
 one table carried the full ``evaluation_set_id`` and the other a semantic name

@@ -105,7 +105,8 @@ ancestry features were unusually informative.
 
 **How it was caught.**
 During the study_v9 cafaeval re-validation phase, the ratio between lab
-Fmax and cafaeval Fmax for lk-cco reached 3.00x and for lk-mfo 2.57x.
+``fmax`` (which does not close the graph) and cafaeval ``fmax`` for lk-cco
+reached 3.00x and for lk-mfo 2.57x.
 Those ratios were plausible given that cafaeval propagates predictions
 through the GO DAG and the lab evaluator does not, but the magnitude
 prompted a closer look at the training table. Inspecting the row

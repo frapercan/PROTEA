@@ -7,7 +7,9 @@ metadata looks like.
 
 Every operation is registered together with its :class:`OperationSpec`
 (ADR-D60, decision 6), one row per operation in the tables below, so neither
-can be added without the other. A spec states what the code does today. Where
+can be added without the other. A domain whose rows are read as a whole has a
+module of its own, listed in :data:`CATALOG` beside the tables here: the
+evaluator's (:mod:`protea.core.operation_catalog_evaluation`). A spec states what the code does today. Where
 no code path routes an operation to a queue, its queue is the one the phase 1
 plan's section C table gives it, and
 ``tests/test_every_operation_declares_its_spec.py`` names those operations.
@@ -24,12 +26,11 @@ and the documentation's build refuse.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import replace
 
 from protea.core import earlier_names, queues
-from protea.core.contracts.operation import Operation
-from protea.core.contracts.registry import OperationRegistry
+from protea.core.contracts.registry import OperationRegistry, OperationRow
+from protea.core.operation_catalog_evaluation import EVALUATION
 from protea.core.operation_spec import OperationSpec
 from protea.core.operations import apply_world_model as world_model_apply
 from protea.core.operations import attribute_knowledge_transitions as presence_attribution
@@ -44,10 +45,9 @@ from protea.core.operations.apply_learned_encoder import ApplyLearnedEncoderOper
 from protea.core.operations.apply_regime_calibration import ApplyRegimeCalibrationOperation
 from protea.core.operations.apply_reranker_over_sources import ApplyRerankerOverSourcesOperation
 from protea.core.operations.apply_stratum_mixture import ApplyStratumMixtureOperation
+from protea.core.operations.apply_stratum_router import ApplyStratumRouterOperation
 from protea.core.operations.apply_supervised_head import ApplySupervisedHeadOperation
 from protea.core.operations.archive_ontology_snapshot import ArchiveOntologySnapshotOperation
-from protea.core.operations.audit_evaluation_frames import AuditEvaluationFramesOperation
-from protea.core.operations.audit_per_protein_artifacts import AuditPerProteinArtifactsOperation
 from protea.core.operations.build_go_cooccurrence import BuildGoCooccurrenceOperation
 from protea.core.operations.build_method_bundle import BuildMethodBundleOperation
 from protea.core.operations.compare_paired_panels import ComparePairedPanelsOperation
@@ -75,9 +75,6 @@ from protea.core.operations.declare_exam_population import (
     DeclareExamPopulationOperation,
 )
 from protea.core.operations.declare_member_taxa import DeclareMemberTaxaOperation
-from protea.core.operations.declare_operating_threshold import (
-    DeclareOperatingThresholdOperation,
-)
 from protea.core.operations.declare_photo_member_set import (
     DeclarePhotoMemberSetOperation,
 )
@@ -93,7 +90,6 @@ from protea.core.operations.encode_residue_vocabulary import (
     EncodeResidueVocabularyBatchOperation,
     EncodeResidueVocabularyOperation,
 )
-from protea.core.operations.evaluate_prediction_set import EvaluatePredictionSetOperation
 from protea.core.operations.export_bundle_inputs import ExportBundleInputsOperation
 from protea.core.operations.export_evaluation_targets import ExportEvaluationTargetsOperation
 from protea.core.operations.export_evidence_tokens import ExportEvidenceTokensOperation
@@ -124,6 +120,7 @@ from protea.core.operations.fit_own_annotation_ranker import (
 from protea.core.operations.fit_regime_calibration import FitRegimeCalibrationOperation
 from protea.core.operations.fit_reranker_over_sources import FitRerankerOverSourcesOperation
 from protea.core.operations.fit_stratum_mixture import FitStratumMixtureOperation
+from protea.core.operations.fit_stratum_router import FitStratumRouterOperation
 from protea.core.operations.generate_evaluation_set import GenerateEvaluationSetOperation
 from protea.core.operations.ingest_method_predictions import (
     IngestMethodPredictionsOperation,
@@ -153,9 +150,7 @@ from protea.core.operations.load_term_codes import LoadTermCodesOperation
 from protea.core.operations.measure_embedding_magnitude import (
     MeasureEmbeddingMagnitudeOperation,
 )
-from protea.core.operations.pick_on_fitting_windows import PickOnFittingWindowsOperation
 from protea.core.operations.ping import PingOperation
-from protea.core.operations.place_window_targets import PlaceWindowTargetsOperation
 from protea.core.operations.predict_go_terms import (
     PredictGOTermsBatchOperation,
     PredictGOTermsOperation,
@@ -164,7 +159,6 @@ from protea.core.operations.predict_go_terms import (
 from protea.core.operations.predict_go_terms_from_interpro import (
     PredictGOTermsFromInterProOperation,
 )
-from protea.core.operations.read_operating_point import ReadOperatingPointOperation
 from protea.core.operations.refresh_goa_release_dates import (
     RefreshGoaReleaseDatesOperation,
 )
@@ -189,26 +183,16 @@ from protea.core.operations.run_method import RunMethodOperation
 from protea.core.operations.run_own_annotations import RunOwnAnnotationsOperation
 from protea.core.operations.run_term_frequency import RunTermFrequencyOperation
 from protea.core.operations.score_prediction_set import ScorePredictionSetOperation
-from protea.core.operations.seal_evaluation_frames import (
-    SealEvaluationFramesOperation,
-)
 from protea.core.operations.seal_evaluation_groundtruth import (
     SealEvaluationGroundtruthOperation,
 )
 from protea.core.operations.store_evidence_channels import StoreEvidenceChannelsOperation
 from protea.core.operations.store_residue_codes import StoreResidueCodesOperation
-from protea.core.operations.stratify_evaluation import StratifyEvaluationOperation
 from protea.core.operations.summarize_prediction_sets import SummarizePredictionSetsOperation
 from protea.core.operations.supersede_evaluation_sets import (
     SupersedeEvaluationSetsOperation,
 )
 from protea.core.operations.upload_residue_shard import UploadResidueShardOperation
-from protea.core.operations.verify_window_against_reference import (
-    VerifyWindowAgainstReferenceOperation,
-)
-
-#: One row of the catalog: how to build the operation, and the spec it declares.
-_Row = tuple[Callable[[], Operation], OperationSpec]
 
 #: A universe loader that reads a public source over the network.
 _FETCHED = OperationSpec(
@@ -226,17 +210,8 @@ _DERIVED = OperationSpec(
     purity="database",
     resource="cpu",
 )
-#: An evaluation job, kept off the general queue so a long one blocks nothing.
-_EVALUATED = OperationSpec(
-    domain="evaluation",
-    kind="job",
-    queue=queues.EVALUATIONS,
-    purity="database",
-    resource="cpu",
-)
-
 #: The universe: what one cut is built from, read by every family (ADR-D60, decision 1).
-_UNIVERSE: tuple[_Row, ...] = (
+_UNIVERSE: tuple[OperationRow, ...] = (
     (InsertProteinsOperation, replace(_FETCHED, implements=("universe_of_a_cut",))),
     (FetchUniProtMetadataOperation, replace(_FETCHED, implements=("current_uniprot_entry",))),
     (LoadOntologySnapshotOperation, replace(_FETCHED, implements=("ontology_snapshot",))),
@@ -348,7 +323,7 @@ _COUNTS_READING = replace(
 
 #: Representations: pooled embeddings every family reads, and the world model's
 #: per-residue codes (ADR-D51) with what measures and exports them.
-_REPRESENTATION: tuple[_Row, ...] = (
+_REPRESENTATION: tuple[OperationRow, ...] = (
     (
         ComputeEmbeddingsOperation,
         replace(_EMBEDDINGS_COORDINATOR, implements=("embedding_configuration",)),
@@ -507,7 +482,7 @@ _EXPORT_STAGE = replace(
 #: Methods: the nearest-neighbour arm of the embedding-reranker family with its
 #: features and exports, the world model's dataset, and the doors any family's
 #: method enters through (ADR-D53).
-_METHOD: tuple[_Row, ...] = (
+_METHOD: tuple[OperationRow, ...] = (
     (PredictGOTermsOperation, replace(_KNN_COORDINATOR, implements=("nearest_neighbour",))),
     (
         PredictGOTermsBatchOperation,
@@ -616,6 +591,9 @@ _METHOD: tuple[_Row, ...] = (
     # The stratum mixture (rung 13, routing by stratum), before the recipe's last step.
     (FitStratumMixtureOperation, replace(_CALIBRATION, implements=("stratum_mixture",))),
     (ApplyStratumMixtureOperation, replace(_CALIBRATION, implements=("stratum_mixture",))),
+    # The router over the same members (ADR-D76), beside the mixture rather than inside it.
+    (FitStratumRouterOperation, _CALIBRATION),  # its concept waits (AWAITING_A_CONCEPT)
+    (ApplyStratumRouterOperation, _CALIBRATION),  # the same
     (ApplyCoverageGuaranteeOperation, replace(_CALIBRATION, implements=("coverage_guarantee",))),
     # Rung 9, the own-annotation ranker: fitted here on the fitting windows, nested in the
     # shared folds; applied by the method runtime image from its bundle (ADR-D70).
@@ -724,41 +702,8 @@ _METHOD: tuple[_Row, ...] = (
     ),
 )
 
-#: Evaluation: one evaluator for every family (ADR-D60, decision 5).
-_EVALUATION: tuple[_Row, ...] = (
-    (
-        EvaluatePredictionSetOperation,
-        replace(_EVALUATED, implements=("weighted_micro_f_measure", "weighted_maximum_f_measure")),
-    ),
-    (PlaceWindowTargetsOperation, replace(_EVALUATED, implements=("closest_identity",))),
-    (StratifyEvaluationOperation, replace(_EVALUATED, implements=("stratum",))),
-    (
-        ComparePairedPanelsOperation,
-        replace(_EVALUATED, implements=("simultaneous_intervals", "adoption_rule")),
-    ),
-    (
-        DeclareOperatingThresholdOperation,
-        replace(_EVALUATED, implements=("declared_threshold", "transport_diagnostic")),
-    ),
-    (ReadOperatingPointOperation, replace(_EVALUATED, implements=("operating_point_reading",))),
-    # A choice's pick on the fitting windows: it reads weights documents, so the general queue.
-    (
-        PickOnFittingWindowsOperation,
-        replace(
-            _EVALUATED, queue=queues.JOBS, implements=("fitting_window_image_of_the_adoption_rule",)
-        ),
-    ),
-    (SealEvaluationFramesOperation, replace(_EVALUATED, implements=("frame_digest",))),
-    (AuditEvaluationFramesOperation, replace(_EVALUATED, status="review", implements=("frame",))),
-    (
-        AuditPerProteinArtifactsOperation,
-        replace(_EVALUATED, status="review", implements=("weighted_micro_f_measure",)),
-    ),
-    (VerifyWindowAgainstReferenceOperation, replace(_EVALUATED, implements=("window_truth",))),
-)
-
 #: Infrastructure: the smoke test.
-_INFRASTRUCTURE: tuple[_Row, ...] = (
+_INFRASTRUCTURE: tuple[OperationRow, ...] = (
     (
         PingOperation,
         OperationSpec(
@@ -772,11 +717,11 @@ _INFRASTRUCTURE: tuple[_Row, ...] = (
 )
 
 #: Every registered operation with its spec, by domain.
-CATALOG: tuple[_Row, ...] = (
+CATALOG: tuple[OperationRow, ...] = (
     *_UNIVERSE,
     *_REPRESENTATION,
     *_METHOD,
-    *_EVALUATION,
+    *EVALUATION,
     *_INFRASTRUCTURE,
 )
 

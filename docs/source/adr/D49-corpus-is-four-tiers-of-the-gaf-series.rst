@@ -1,5 +1,5 @@
 ADR-D49: The corpus is four tiers of the GAF series, built in two operations
-===========================================================================
+============================================================================
 
 :Status: Accepted; amended by ADR-D59 (2026-11-30): at every cut a photo is
          built for, the photo replaces the third tier and carries the

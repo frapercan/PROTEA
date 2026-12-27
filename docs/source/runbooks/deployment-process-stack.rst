@@ -512,7 +512,7 @@ See also
   supervisor loop and trigger subsystem).
 
 The served thesis PDF
----------------------
+~~~~~~~~~~~~~~~~~~~~~
 
 The ``/thesis.pdf`` mount is real, and on 2026-10-07 it answered 404
 everywhere with ``"thesis PDF not available"`` while the public home page

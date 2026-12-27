@@ -24,6 +24,12 @@ protein's explanations from that parquet and the pinned table, equal to the ones
 operation stored per row in ``prediction_explanation`` before. The coverage guarantee is
 applied afterwards, as the recipe's last step.
 
+:func:`member_rows` and :class:`Explained` are imported from here by
+:mod:`protea.core.operations.apply_stratum_router`, and that coupling is DELIBERATE: the
+two mechanisms must assemble a window's members one way, as the router's fit assembles
+its rows through this mixture's own fit context. Copying either of them there to
+"decouple" the two applies would be the drift the import exists to prevent.
+
 Applies ``stratum_mixture_weights`` to a window. A job on ``protea.training``, of the
 embedding-reranker family. Weights of the one-member-per-stratum selector are a
 diagnostic and are applied only as a fitting-window check. The same mixture on the same

@@ -3,7 +3,7 @@ name = "protea"
 version = "0.8.0"
 description = "PROtein functional Embedding-based Annotation: distributed platform for GO term prediction via PLM embeddings, KNN transfer, and learned re-ranking."
 authors = [
-    {name = "Francisco Miguel Pérez Canales",email = "frapercan1@alum.us.es"}
+    {name = "Francisco Miguel Pérez Canales"}
 ]
 license = "Unlicense"
 classifiers = [

@@ -87,7 +87,7 @@ What this costs, where
   ``skipped_go_term_unknown``.
 
 And what that same measurement says about the map's anchor
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The "nothing at load time" result above is not only good news: it is also the
 proof that the map cannot be read from the corpus's own snapshot. GOA
