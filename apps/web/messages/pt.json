@@ -2691,6 +2691,7 @@
       "calibrated_maximum": "Máximo calibrado",
       "own_annotation_ranker": "Ordenador de anotações próprias",
       "stratum_mixture_weights": "Mistura por estrato",
+      "stratum_router_weights": "Encaminhador por linha",
       "supervised_head": "Cabeça supervisionada",
       "reranker_over_sources": "Reordenador sobre as fontes"
     }

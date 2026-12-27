@@ -288,6 +288,7 @@ WINDOW_CONSTANT_PIN_ROLES: dict[str, str] = {
             "own-annotation-ranker",
             "reranker-over-sources",
             "stratum-mixture",
+            "stratum-router",
         ),
         _FITTED_ONCE,
     ),
@@ -359,6 +360,7 @@ def test_the_kinds_of_fitted_methods_are_read_where_each_fit_is_registered_or_re
         "calibrated_maximum",
         "reranker_over_sources",
         "stratum_mixture_weights",
+        "stratum_router_weights",
     }
 
 
@@ -463,6 +465,7 @@ SET_KINDS: dict[str, str] = {
     "trees over the sources": "protea.core.operations.apply_reranker_over_sources",
     "count map": "protea.core.operations.run_count_map",
     "stratum mixture": "protea.core.operations.apply_stratum_mixture",
+    "stratum router": "protea.core.operations.apply_stratum_router",
     "coverage guarantee": "protea.core.operations.apply_coverage_guarantee",
     "method bundle": "protea.core.operations.ingest_method_predictions",
 }

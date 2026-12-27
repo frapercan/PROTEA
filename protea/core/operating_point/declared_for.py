@@ -36,7 +36,8 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #: calibration's, the calibrated maximum's, the threshold the guarantee completed
 #: a set at, the own-annotation ranker's, whose model the image-run method's bundle
 #: holds (``build_method_bundle`` pins it), the trees over the sources', and the
-#: stratum mixture's table. A fitted method pins its weights under its kind's name
+#: stratum mixture's table and the router's boosters. A fitted method pins its
+#: weights under its kind's name
 #: (``method_name_of_kind``), so each kind that declares thresholds and is applied
 #: through its fitted method has its role here.
 APPLIED_PIN_ROLES: tuple[str, ...] = (
@@ -46,6 +47,7 @@ APPLIED_PIN_ROLES: tuple[str, ...] = (
     "own-annotation-ranker",
     "reranker-over-sources",
     "stratum-mixture",
+    "stratum-router",
 )
 
 

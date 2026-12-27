@@ -686,6 +686,7 @@ export const WEIGHT_KINDS = [
   "supervised_head",
   "reranker_over_sources",
   "stratum_mixture_weights",
+  "stratum_router_weights",
 ] as const;
 export type WeightKind = (typeof WEIGHT_KINDS)[number];
 

@@ -345,15 +345,15 @@ class MixtureMember(_Strict):
         return _uuid(value, "out_of_fold_weights_id")
 
 
-class FitStratumMixturePayload(_StagedFitPayload, frozen=True):
-    """The stratum mixture: its members, read through their out-of-fold artifacts.
+class OverMembersPayload(_StagedFitPayload, frozen=True):
+    """A fit over calibrated members read through their out-of-fold artifacts.
 
-    ``weighting`` is ``simplex`` for the mixture, or ``one_member_per_stratum`` for the
-    selector, a diagnostic read on the fitting windows only.
+    Two mechanisms are fitted over the same members and so take the same member block: the
+    stratum mixture, which weights them per stratum, and the router, which reads a row's whole
+    member vector (:class:`FitStratumMixturePayload`, :class:`FitStratumRouterPayload`).
     """
 
     members: Annotated[list[MixtureMember], Field(min_length=2)]
-    weighting: Literal["simplex", "one_member_per_stratum"] = "simplex"
 
     @field_validator("members")
     @classmethod
@@ -365,9 +365,47 @@ class FitStratumMixturePayload(_StagedFitPayload, frozen=True):
         return value
 
     @model_validator(mode="after")
-    def _coherent(self) -> FitStratumMixturePayload:
+    def _coherent(self) -> OverMembersPayload:
         self.check_inputs([])
         return self
+
+
+class FitStratumMixturePayload(OverMembersPayload, frozen=True):
+    """The stratum mixture: its members, read through their out-of-fold artifacts.
+
+    ``weighting`` is ``simplex`` for the mixture, or ``one_member_per_stratum`` for the
+    selector, a diagnostic read on the fitting windows only.
+    """
+
+    weighting: Literal["simplex", "one_member_per_stratum"] = "simplex"
+
+
+class RouterShapePayload(_Strict):
+    """What the router is allowed to try: the shape of the boosters, not of the rows.
+
+    The defaults are the values the router was measured at. They are payload fields and not
+    constants in the code so that a fit states what it chose and a later fit can choose
+    otherwise without an edit to the platform.
+    """
+
+    rounds: Annotated[int, Field(ge=1, le=5000)] = 200
+    learning_rate: Annotated[float, Field(gt=0.0, le=1.0)] = 0.08
+    leaves: Annotated[int, Field(ge=2, le=4096)] = 63
+    minimum_rows_per_leaf: Annotated[int, Field(ge=1, le=1_000_000)] = 200
+    feature_fraction: Annotated[float, Field(gt=0.0, le=1.0)] = 0.9
+    bagging_fraction: Annotated[float, Field(gt=0.0, le=1.0)] = 0.8
+    seed: Annotated[int, Field(ge=0)] = 20261226
+
+
+class FitStratumRouterPayload(OverMembersPayload, frozen=True):
+    """The router over the same members the mixture mixes, read per row instead of per stratum.
+
+    It takes no ``weighting``: a router produces no weights. What it produces is one booster per
+    fold, which make the out-of-fold image a threshold is declared on, and one over every row,
+    which is what an apply reads.
+    """
+
+    shape: RouterShapePayload = RouterShapePayload()
 
 
 class ApplyPayload(ProteaPayload, frozen=True):
@@ -505,9 +543,12 @@ __all__ = [
     "FitInputs",
     "FitRegimeCalibrationPayload",
     "FitStratumMixturePayload",
+    "FitStratumRouterPayload",
     "Folds",
     "MixtureMember",
+    "OverMembersPayload",
     "PickOnFittingWindowsPayload",
+    "RouterShapePayload",
     "STAGE_FIELDS",
     "SourceDeclaration",
     "SourceKind",
