@@ -72,6 +72,9 @@ jobs:
       - name: em-dash check (no em-dashes in publishable prose)
         run: python scripts/check_no_em_dashes.py
 
+      - name: measure-name gate (six measures share one name)
+        run: python scripts/check_measure_is_named.py
+
       - name: band registry guard (F-BAND-REGISTRY phantom-gap)
         run: poetry run python scripts/check_band_registry.py
 
