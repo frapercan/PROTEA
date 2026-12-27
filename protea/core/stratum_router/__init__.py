@@ -40,11 +40,40 @@ against 0.3963) and +0.0350 pooled. That maximum is itself below the single best
 router sits between a poor combination and the best member, nearer the member, and below the
 mixture. **It is last of the three mechanisms.**
 
-The shape was never tuned: the rounds, leaves, learning rate and leaf minimum are a first guess
-and no fold chose among them, while the mixture chooses its pull strength and which strata keep
-their own weights per outer fold on an inner fold. The comparison is between a tuned mechanism and
-an untuned one, which is a real asymmetry in the mixture's favour and the one thing that could
-move this reading.
+Why it levels them, measured and not guessed. Two things hold at once. **It cannot see which cell
+a row is in**: the nineteen columns are the thirteen members and six summaries of that same
+vector (:mod:`.columns`), and not one of them names the knowledge class, the aspect, the identity
+band or the length band, which are the four levels of the 178-stratum tree the mixture fits per
+node. The support pattern barely leaks them either: over the 8,156,695 teachable rows of the three
+windows the largest spread of a member's nonzero rate across the three aspects is 8.06 percentage
+points, and the count of members proposing is 99.99, 99.92 and 99.84 per cent, a spread of 0.15.
+**And its loss is pooled and lopsided**: ``objective: binary`` weighted by information accretion
+over every row of every cell at once, of which BPO is 73.53 per cent against the metric's 33.33,
+and PK:BPO alone 45.71 per cent against 11.11. The table agrees with both, in all three readings
+of it. Against the best single member the router is **+0.0018 on the three BPO cells, winning all
+three**, and -0.0068 on the six others, on the fitted documents' own blocks; +0.0008 and -0.0063
+on the candidate rows; and against the mixture, -0.0029 and -0.0089. The three cells carrying
+three quarters of the loss fare +0.0087, +0.0071 and +0.0060 better than the other six, positive
+in every reading, and the rank correlation between a cell's loss share and its difference is
++0.65, +0.63 and +0.62. The mixture minimises the SAME loss but over one node's rows at a time
+(``tree_pass`` solves over ``rows.span(tree, node)``), so a node that keeps its own weights reads
+only its own rows. The headline is the flat mean of nine cells, a local aggregate; one global
+booster on a pooled loss optimises a different one and has no column with which to localise.
+
+How local the mixture actually is, which is less than "per stratum" suggests. In the adopted
+document **thirty of its 233 nodes keep their own weights, 12.9 per cent**: six of the nine cells
+(43.7 per cent of the mass), four of the 45 identity nodes (7.1 per cent) and 19 of the 178 length
+nodes (3.4 per cent). LK:MFO, PK:BPO and PK:MFO inherit the root's globally pooled weights. So the
+locality that buys the mixture its +0.0030 is coarse, essentially the cell, and the router has not
+even that. The obvious consequence, that the router's deficit should be smaller in the three cells
+where the mixture is pooled too, goes the right way in the mean (-0.0054 against -0.0077) but
+those three read -0.0158, -0.0013 and +0.0009, a spread wider than the difference between the
+group means. **Three cells cannot carry it, and it is recorded as not evidence.**
+
+The shape was never tuned either: the rounds, leaves, learning rate and leaf minimum are a first
+guess and no fold chose among them, while the mixture chooses its pull strength and which strata
+keep their own weights per outer fold on an inner fold. That is a second asymmetry in the
+mixture's favour, and the smaller of the two.
 
 A FIGURE THIS RECORD CARRIED UNTIL 2026-12-27 AND NO LONGER DOES. It said +0.0897 and +0.0885
 "against always taking the strongest member". The member was ``nearest_neighbour``, the second
