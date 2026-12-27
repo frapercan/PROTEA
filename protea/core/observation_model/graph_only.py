@@ -59,6 +59,7 @@ from protea.core.observation_model.tally import AttributionTally
 from protea.core.ontology_history.causes import Cause, WindowCauses
 from protea.core.ontology_history.facts import Fact, Kind, Layer
 from protea.core.ontology_history.truth import view_sha256
+from protea.core.ontology_history.view import NO_WORD
 
 #: The fact kinds a truth view is projected from (``facts.Kind``).
 _VIEW_KINDS: Final[tuple[Kind, ...]] = (
@@ -106,9 +107,18 @@ def projected_view(facts: Iterable[Fact]) -> EndOntology:
 
 
 def _present_at(table: pa.Table, ordinal: int) -> pa.Table:
+    """The facts present at ``ordinal``, tested on the word that ordinal lives in.
+
+    The zero is :data:`NO_WORD`, a uint64 scalar, never a bare ``0``. Arrow has no type
+    holding both uint64 and int64, so a presence word compared against a signed zero is
+    narrowed to int64, and a word with bit 63 set does not fit in one: the comparison
+    raises rather than answering. Bit 63 is set for the first time by a store of 64
+    snapshots or more, which is why this read passed on every store before the
+    86-snapshot one.
+    """
     column, at = ("presence_low", ordinal) if ordinal < 64 else ("presence_high", ordinal - 64)
     bits = pc.bit_wise_and(table.column(column), pa.scalar(1 << at, pa.uint64()))
-    return table.filter(pc.not_equal(bits, 0))
+    return table.filter(pc.not_equal(bits, NO_WORD))
 
 
 class TruthViews:
