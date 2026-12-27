@@ -2,8 +2,8 @@
 
 Two read-only endpoints intended to power the ``/stack`` page in the UI:
 
-  * ``GET /stack`` returns the eight-repo registry from
-    ``docs/source/_data/stack.yaml``.
+  * ``GET /stack`` returns the repository registry from
+    ``docs/source/_data/stack.yaml``, however many repositories it holds.
   * ``GET /stack/pulls`` proxies GitHub's ``/repos/{owner}/{repo}/pulls``
     endpoint for every repo and aggregates the open PRs into a single
     list. Useful when bouncing between repositories during review.
@@ -33,6 +33,22 @@ router = APIRouter(tags=["stack"])
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 _STACK_YAML = _PROJECT_ROOT / "docs" / "source" / "_data" / "stack.yaml"
+
+#: Where a repository can be in its life, as ``stack.yaml`` declares it. The
+#: contract published for ``status`` is built from this tuple, so the words the
+#: API promises and the words the registry uses cannot drift apart: the field
+#: once documented a health vocabulary (``green``, ``warn``, ``red``) that no
+#: entry has ever carried, while two entries called themselves ``active`` after
+#: leaving the dependency group.
+REPO_LIFECYCLES: tuple[str, ...] = ("active", "beta", "retiring", "archived")
+
+#: What each word in :data:`REPO_LIFECYCLES` means to a reader of the page.
+_LIFECYCLE_GLOSS = {
+    "active": "worked on and published from",
+    "beta": "published, with an interface that may still move",
+    "retiring": "still readable, nothing new published from it",
+    "archived": "kept readable and no longer built",
+}
 _PULLS_TTL_SECONDS = 300
 _GITHUB_API = "https://api.github.com"
 
@@ -41,9 +57,12 @@ class RepoEntry(BaseModel):
     """One repository row in the multi-repo stack landing page.
 
     Each entry represents a sibling git repo (PROTEA itself or one of
-    the plugin/lab packages). ``role`` is the architectural slot
-    (``core``, ``contracts``, ``plugin``, ``lab``); ``status`` is a
-    coarse health signal sourced from the repo's CI / release state.
+    the plugin/lab packages). ``role`` is the architectural slot the repo
+    fills (``platform``, ``contracts``, ``inference``, ``plugin``, ``tool``,
+    ``library``, ``model`` or ``lab``); ``status`` is where it is in its
+    life, not a health signal. Both are declared in ``stack.yaml``, the
+    single source of truth that ``scripts/sync_stack.py`` propagates to
+    the README, the stack page and ``stack.json``.
     """
 
     name: str = Field(..., description="Display name (human-readable, e.g. ``PROTEA``).")
@@ -62,8 +81,9 @@ class RepoEntry(BaseModel):
     status: str = Field(
         ...,
         description=(
-            "Coarse health signal sourced from the repo's CI / release "
-            "state (``green``, ``warn``, ``red``)."
+            "Where the repo is in its life, as ``stack.yaml`` declares it. "
+            + "; ".join(f"``{word}``, {_LIFECYCLE_GLOSS[word]}" for word in REPO_LIFECYCLES)
+            + ". It is not a health signal and is not read from any CI state."
         ),
     )
     summary: str = Field(..., description="One-line description shown on the stack landing page.")

@@ -2098,7 +2098,7 @@
         "type": "object"
       },
       "RepoEntry": {
-        "description": "One repository row in the multi-repo stack landing page.\n\nEach entry represents a sibling git repo (PROTEA itself or one of\nthe plugin/lab packages). ``role`` is the architectural slot\n(``core``, ``contracts``, ``plugin``, ``lab``); ``status`` is a\ncoarse health signal sourced from the repo's CI / release state.",
+        "description": "One repository row in the multi-repo stack landing page.\n\nEach entry represents a sibling git repo (PROTEA itself or one of\nthe plugin/lab packages). ``role`` is the architectural slot the repo\nfills (``platform``, ``contracts``, ``inference``, ``plugin``, ``tool``,\n``library``, ``model`` or ``lab``); ``status`` is where it is in its\nlife, not a health signal. Both are declared in ``stack.yaml``, the\nsingle source of truth that ``scripts/sync_stack.py`` propagates to\nthe README, the stack page and ``stack.json``.",
         "properties": {
           "docs_url": {
             "anyOf": [
@@ -2150,7 +2150,7 @@
             "type": "string"
           },
           "status": {
-            "description": "Coarse health signal sourced from the repo's CI / release state (``green``, ``warn``, ``red``).",
+            "description": "Where the repo is in its life, as ``stack.yaml`` declares it. ``active``, worked on and published from; ``beta``, published, with an interface that may still move; ``retiring``, still readable, nothing new published from it; ``archived``, kept readable and no longer built. It is not a health signal and is not read from any CI state.",
             "title": "Status",
             "type": "string"
           },
