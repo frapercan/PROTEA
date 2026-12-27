@@ -90,6 +90,24 @@ def test_the_record_names_the_columns_and_the_choices():
     assert record["columns"] == list(column_names(MEMBERS))
     assert record["shape"]["seed"] == 11
     assert record["shape"]["rounds"] == 20
+    # A stored booster is named by its model text's own sha256, and that text carries the whole
+    # parameter block, so the three values of the block beyond the fitting parameters are
+    # reported as well: without them two fits whose shape blocks read alike could name boosters
+    # of different digests with nothing recorded to say what moved them.
+    assert record["shape"]["threads"] == 8
+    assert record["shape"]["deterministic"] is True
+    assert record["shape"]["force_col_wise"] is True
+
+
+def test_the_fit_is_told_to_be_reproducible_from_the_same_rows():
+    """Without the two flags LightGBM builds its histograms in the order the threads finish, so
+    two fits of the same rows with the same seed need not give the same booster and the digest
+    the document names would name a booster nothing can rebuild. The thread count is pinned
+    beside them because the model text carries it and the digest is that text's own."""
+    parameters = RouterShape().parameters()
+    assert parameters["deterministic"] is True
+    assert parameters["force_col_wise"] is True
+    assert parameters["num_threads"] == 8
 
 
 def test_rows_of_no_mass_are_dropped_rather_than_learned_from():
