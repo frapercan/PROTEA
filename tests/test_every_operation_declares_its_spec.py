@@ -109,6 +109,9 @@ TODAY: dict[str, str] = {
     "apply_calibrated_maximum": queues.TRAINING,
     "fit_stratum_mixture": queues.TRAINING,
     "apply_stratum_mixture": queues.TRAINING,
+    # The router over the mixture's members (its module docstrings: jobs on protea.training).
+    "fit_stratum_router": queues.TRAINING,
+    "apply_stratum_router": queues.TRAINING,
     "apply_coverage_guarantee": queues.TRAINING,
     # Rung 11a, the trees over the sources (their module docstrings: jobs on protea.training).
     "export_reranker_dataset_from_sources": queues.TRAINING,
@@ -360,7 +363,7 @@ def _constant(module: str, name: str) -> str:
 def test_every_registered_operation_declares_a_spec() -> None:
     registry = build_operation_registry()
     assert set(registry.specs()) == set(registry._ops)
-    assert len(CATALOG) == len(registry._ops) == 112
+    assert len(CATALOG) == len(registry._ops) == 114
     # A renamed operation keeps its old name as an alias, which routes nowhere of its own.
     assert registry.aliases() == {
         "run_lab_method": "run_method",

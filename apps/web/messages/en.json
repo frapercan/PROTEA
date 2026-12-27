@@ -2690,6 +2690,7 @@
       "calibrated_maximum": "Calibrated maximum",
       "own_annotation_ranker": "Own-annotation ranker",
       "stratum_mixture_weights": "Stratum mixture",
+      "stratum_router_weights": "Stratum router",
       "supervised_head": "Supervised head",
       "reranker_over_sources": "Reranker over sources"
     }

@@ -1,8 +1,15 @@
 # protea/core/contracts/registry.py
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from protea.core.contracts.operation import Operation
 from protea.core.operation_spec import OperationSpec
+
+#: One row of the catalog: how to build an operation, and the spec it declares. The catalog
+#: lists its domains in rows of this shape (:mod:`protea.core.operation_catalog`), a domain of
+#: its own module when it has one, and a registry is built from them.
+OperationRow = tuple[Callable[[], Operation], OperationSpec]
 
 
 class OperationRegistry:
