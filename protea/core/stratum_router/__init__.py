@@ -49,9 +49,13 @@ windows the largest spread of a member's nonzero rate across the three aspects i
 points, and the count of members proposing is 99.99, 99.92 and 99.84 per cent, a spread of 0.15.
 **And its loss is pooled and lopsided**: ``objective: binary`` weighted by information accretion
 over every row of every cell at once, of which BPO is 73.53 per cent against the metric's 33.33,
-and PK:BPO alone 45.71 per cent against 11.11. The table agrees with both: router minus trees
-averages -0.0029 on the three BPO cells and -0.0089 on the six others, three times worse where
-the loss underweighs them. The mixture minimises the SAME loss but over one node's rows at a time
+and PK:BPO alone 45.71 per cent against 11.11. The table agrees with both, in all three readings
+of it. Against the best single member the router is **+0.0018 on the three BPO cells, winning all
+three**, and -0.0068 on the six others, on the fitted documents' own blocks; +0.0008 and -0.0063
+on the candidate rows; and against the mixture, -0.0029 and -0.0089. The three cells carrying
+three quarters of the loss fare +0.0087, +0.0071 and +0.0060 better than the other six, positive
+in every reading, and the rank correlation between a cell's loss share and its difference is
++0.65, +0.63 and +0.62. The mixture minimises the SAME loss but over one node's rows at a time
 (``tree_pass`` solves over ``rows.span(tree, node)``), so a cell's weights read only that cell.
 The headline is the flat mean of nine cells, a local aggregate; one global booster on a pooled
 loss optimises a different one and has no column with which to localise.

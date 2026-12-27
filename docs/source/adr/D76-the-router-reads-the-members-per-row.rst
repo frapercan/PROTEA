@@ -199,12 +199,38 @@ By aspect that is 73.53 per cent BPO, 12.67 CCO and 13.80 MFO against 33.33 each
 **PK:BPO alone is 45.71 per cent of what the fit minimises and 11.11 per cent of what
 the table reports.**
 
-The reading agrees with both facts. Router minus trees averages ``-0.0029`` on the
-three BPO cells, which carry three quarters of the loss, and ``-0.0089`` on the six
-others, three times worse. The rank correlation between a cell's loss share and its
-difference is ``+0.62`` over nine points, which is suggestive and not proof, and PK:MFO
-is against the story, being the only cell the router wins. The grouped statement needs
-no rank arithmetic and is the one that stands.
+The reading agrees with both facts, and it agrees in all three readings of the table.
+
+.. list-table::
+   :header-rows: 1
+
+   * - comparison
+     - the three BPO cells
+     - the other six
+     - gap
+     - BPO cells won
+   * - router minus the best single member, the fitted documents' blocks
+     - **+0.0018**
+     - -0.0068
+     - +0.0087
+     - 3 of 3
+   * - router minus the best single member, the candidate rows
+     - +0.0008
+     - -0.0063
+     - +0.0071
+     - 2 of 3
+   * - router minus the champion mixture, the fitted documents' blocks
+     - -0.0029
+     - -0.0089
+     - +0.0060
+     - 0 of 3
+
+**The three cells carrying 73.53 per cent of the loss fare better than the other six in
+every reading**, and on the evaluator-grade reading against the strongest member the
+router wins all three of them while losing five of the six others. The rank correlation
+between a cell's loss share and its difference is ``+0.65``, ``+0.63`` and ``+0.62``
+over nine points, which on nine points is suggestive and not proof. The grouped
+statement needs no rank arithmetic and is the one that stands.
 
 So the mechanism is not capacity. The mixture minimises the **same** information
 accretion weighted cross-entropy, but one node's rows at a time (``tree_pass`` solves
