@@ -163,24 +163,42 @@ def truth_view_sha256(release: dict[str, Any]) -> str:
     return str(release["go_basic_sha256"] or release["go_obo_sha256"])
 
 
+def release_named_date(release: dict[str, Any]) -> str:
+    """The date a release calls itself, read from the truth view's own ``data-version``.
+
+    A GO archive folder is a path, not a release name: the monthly folders are stamped with
+    the first of the month and hold the release of a few days before (``2016-11-01`` holds
+    ``releases/2016-10-29``), and 57 of this series' 79 dated folders differ from the file
+    inside them. The platform names an ontology snapshot by that file's ``data-version``
+    (:attr:`OntologySnapshot.obo_version`), which is what this compares with. Releases older
+    than the ``data-version`` header carry no such date, and for them the folder is the only
+    name there is.
+    """
+    declared = str(release["go_basic_data_version"] or release["data_version"] or "")
+    named = OBO_VERSION_DATE.search(declared)
+    if named is not None:
+        return named.group(1)
+    folder = release["folder"]
+    return folder.isoformat() if isinstance(folder, date) else str(folder)
+
+
 def refuse_another_ontology(
     ontology: OntologySnapshot, release: dict[str, Any], cut: int | None = None
 ) -> None:
     """A loaded photo's ontology is the GO release the store pairs with its cut."""
-    folder = release["folder"]
-    folder_text = folder.isoformat() if isinstance(folder, date) else str(folder)
+    release_text = release_named_date(release)
     which = "the mark" if cut is None else f"cut {cut}"
     named = OBO_VERSION_DATE.search(ontology.obo_version or "")
-    if named is None or named.group(1) != folder_text:
+    if named is None or named.group(1) != release_text:
         raise DeclaredStoreRefused(
-            f"the store pairs {'its mark' if cut is None else which} with GO {folder_text}; "
+            f"the store pairs {'its mark' if cut is None else which} with GO {release_text}; "
             f"the loaded photo of {which} has the ontology {ontology.obo_version!r}"
         )
     truth = truth_view_sha256(release)
     if ontology.obo_sha256 and ontology.obo_sha256 != truth:
         raise DeclaredStoreRefused(
             f"the loaded ontology {ontology.obo_version} of {which} hashes to "
-            f"{ontology.obo_sha256}; the truth view of GO {folder_text} in the store (go-basic "
+            f"{ontology.obo_sha256}; the truth view of GO {release_text} in the store (go-basic "
             f"where the folder holds one, else go.obo) hashes to {truth}"
         )
 
