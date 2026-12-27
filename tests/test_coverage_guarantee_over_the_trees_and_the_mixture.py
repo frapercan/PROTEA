@@ -75,6 +75,7 @@ from tests.test_reranker_over_sources_end_to_end import FOLD_SEED, trees, world 
 
 TREES = "reranker_over_sources"
 MIXTURE = "stratum_mixture_weights"
+ROUTER = "stratum_router_weights"
 #: What a set applied from another set moves under the direct gate: its method and its inputs.
 DIRECT_AXIS = ("input_identities", "method_id")
 
@@ -84,7 +85,7 @@ def test_the_final_kinds_are_the_fits_a_recipe_can_end_with() -> None:
     under a role that ``APPLIED_PIN_ROLES`` names. The guarantee reads the completed set's
     threshold through that check, so a final kind without its role there would have every
     set refused. A sub-source's regime calibration is not a final arm."""
-    assert FINAL_KINDS == ("calibrated_maximum", TREES, MIXTURE)
+    assert FINAL_KINDS == ("calibrated_maximum", TREES, MIXTURE, ROUTER)
     assert "regime_calibration" not in FINAL_KINDS
     for kind in FINAL_KINDS:
         assert kind in DECLARING_WEIGHT_KINDS
@@ -115,7 +116,7 @@ class _Toy:
         return self.weights if key == self.weights.id else None
 
 
-@pytest.mark.parametrize("kind", [TREES, MIXTURE])
+@pytest.mark.parametrize("kind", [TREES, MIXTURE, ROUTER])
 def test_the_guarantees_method_is_pinned_to_the_final_arms_weights(kind: str) -> None:
     instance = {"release": 211, "ontology_snapshot_id": str(SNAPSHOT)}
     document = {"kind": kind, "instance": instance, "declared_thresholds": {}}

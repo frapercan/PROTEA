@@ -54,6 +54,7 @@ from protea.core.operations._calibration_payload import (
     FitCalibratedMaximumPayload,
     FitRegimeCalibrationPayload,
     FitStratumMixturePayload,
+    FitStratumRouterPayload,
     PickOnFittingWindowsPayload,
 )
 from protea.core.operations.analyze_annotation_evolution import (
@@ -892,6 +893,44 @@ PAYLOAD_NEGATIVE_CASES: list[PayloadNegativeCase] = [
             "calibration_weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
             "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
             "inputs": {"homology": "not-a-uuid"},
+        },
+        ("inputs",),
+    ),
+    # The router over those same members takes no weighting and states the shape of its
+    # boosters; a tree of one leaf is no tree, and its apply takes exactly the mixture's fields.
+    (
+        "fit_stratum_router",
+        FitStratumRouterPayload,
+        {
+            "name": "ladder-toy-stratum-router",
+            "fitting_windows": ["4228a366-3dc4-4c30-b4a4-287482a59edf"],
+            "members": [
+                {
+                    "label": "homology",
+                    "out_of_fold_weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+                    "label_in_weights": "single-source",
+                },
+                {
+                    "label": "term-frequency",
+                    "out_of_fold_weights_id": "7bc4cbfd-711d-432f-be6c-2ad1738cd438",
+                    "label_in_weights": "prior_truth",
+                },
+            ],
+            "shape": {"leaves": 1},
+            "folds": {"count": 5, "seed": "ladder-folds-1"},
+            "information_accretion_set_ids": {
+                "4228a366-3dc4-4c30-b4a4-287482a59edf": "dce2138a-f5ec-4fc9-b51b-541f0c7c8068"
+            },
+        },
+        ("shape", "leaves"),
+    ),
+    (
+        "apply_stratum_router",
+        ApplyPayload,
+        {
+            "calibration_weights_id": "6ab4cbfd-711d-432f-be6c-2ad1738cd438",
+            "evaluation_set_id": "4228a366-3dc4-4c30-b4a4-287482a59edf",
+            "inputs": {},
         },
         ("inputs",),
     ),

@@ -77,10 +77,11 @@ class TestThePlatformDeclaresItsConcepts:
         its loader and its readings declare. What waits is the three stores built beside the
         presence store (ADR-D75): their tables and loaders, for the three concepts proposed
         for them, which enter the model in one names release after the version-2 train; and the
-        router over the stratum mixture's members (ADR-D76), whose fit waits for the concept
-        proposed for it. The allowance is empty again once a names release declares them.
+        router over the stratum mixture's members (ADR-D76), whose fit and apply wait for the
+        concept proposed for it. The allowance is empty again once a names release declares them.
         """
         assert dict(AWAITING_A_CONCEPT) == {
+            "operation:apply_stratum_router": "stratum_router",
             "operation:fit_stratum_router": "stratum_router",
             "operation:load_observation_store": "observation_store",
             "operation:load_ontology_history": "ontology_history_store",

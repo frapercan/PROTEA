@@ -16,7 +16,7 @@ over thirteen members 0.5424, while mixing those thirteen instead of five moves 
 is what says the shortfall is routing rather than membership or weighting.
 
 What the router is, then: one model per fold over the row's whole member vector and the shape
-of that vector (:func:`~protea.core.stratum_router.fit.features`), trained against the label
+of that vector (:func:`~protea.core.stratum_router.columns.features`), trained against the label
 with the information accretion as the row's weight. Two rows of one stratum can be answered
 from different members, which is the thing the mixture cannot do and the only thing that was
 measured to recover the gap.
@@ -30,25 +30,44 @@ a window rather than scoring nine cells and averaging, so they are not comparabl
 ``f_micro_w`` headline and must never be set beside one**, and 194 -> 211 is a fitting window,
 so what replicates is travel between fitting windows and not arrival at the selection frame.
 
+What an explained row says, then, names no weights and no level, because the router has
+neither: it names the booster's input row, the shape of that vector and the score the booster
+gave the row, and on request what the model answers about the same row with one member muted,
+which is which member the row is answered from (:mod:`.apply`).
+
 The modules are pure, so an operation or a method image imports them without the database.
 """
 
+from protea.core.stratum_router.apply import (
+    answered_from,
+    is_own_row,
+    leading_member,
+    muted_explanation,
+    muted_scores,
+    routed_scores,
+    row_explanation,
+)
+from protea.core.stratum_router.columns import SHAPE_COLUMNS, column_names, features
 from protea.core.stratum_router.fit import (
-    SHAPE_COLUMNS,
     RouterFit,
     RouterShape,
-    RouterUnfittable,
-    column_names,
-    features,
     fit_router,
 )
+from protea.core.stratum_router.refusal import RouterUnfittable
 
 __all__ = [
     "SHAPE_COLUMNS",
     "RouterFit",
     "RouterShape",
     "RouterUnfittable",
+    "answered_from",
     "column_names",
     "features",
     "fit_router",
+    "is_own_row",
+    "leading_member",
+    "muted_explanation",
+    "muted_scores",
+    "routed_scores",
+    "row_explanation",
 ]

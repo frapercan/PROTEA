@@ -1,4 +1,4 @@
-"""The router's contract: its columns, its folds, and what it refuses."""
+"""The router's contract: its columns, its folds, what a routed row says, and what it refuses."""
 
 from __future__ import annotations
 
@@ -6,13 +6,19 @@ import numpy as np
 import pytest
 
 from protea.core.stratum_router import (
-    RouterFit,
     SHAPE_COLUMNS,
+    RouterFit,
     RouterShape,
     RouterUnfittable,
+    answered_from,
     column_names,
     features,
     fit_router,
+    leading_member,
+    muted_explanation,
+    muted_scores,
+    routed_scores,
+    row_explanation,
 )
 
 MEMBERS = ("trees", "maximum", "neighbour", "homology")
@@ -178,3 +184,128 @@ def test_a_member_named_like_a_shape_column_is_refused_by_name():
     probabilities, labels, mass, folds = rows(members=3)
     with pytest.raises(RouterUnfittable, match="shape columns"):
         fit_router(members, probabilities, labels, mass, folds, shape=RouterShape(rounds=5))
+
+
+# What a routed row says -----------------------------------------------------------------
+
+
+def fitted(n: int = 600, members: int = 4, rounds: int = 20) -> tuple[RouterFit, np.ndarray]:
+    """A router over :data:`MEMBERS` and the probabilities it was fitted on.
+
+    ``minimum_rows_per_leaf`` is scaled to the rows given. At the shape block's own default of
+    200 a fixture of 200 or 50 rows fits one tree of one leaf, a constant model, and every rule
+    about muting below would then be asserted against a model no muting can move.
+    """
+    probabilities, labels, mass, folds = rows(n=n, members=members)
+    shape = RouterShape(rounds=rounds, minimum_rows_per_leaf=max(5, n // 40))
+    fit = fit_router(MEMBERS, probabilities, labels, mass, folds, shape=shape)
+    assert fit.full.num_trees() > 1, "the fixture must fit a model muting can move"
+    return fit, probabilities
+
+
+def test_an_apply_reads_the_fits_own_scores_through_the_booster_it_stored():
+    """The apply builds the columns with the fit's function and reads them in batches."""
+    fit, probabilities = fitted()
+    assert np.array_equal(
+        routed_scores(fit.full, features(probabilities)), fit.scores(probabilities)
+    )
+
+
+def test_a_row_says_the_vector_it_was_answered_from_and_the_score_it_was_given():
+    fit, probabilities = fitted()
+    columns = features(probabilities)
+    routed = routed_scores(fit.full, columns)
+    said = row_explanation(
+        MEMBERS, [float(v) for v in columns[3]], float(routed[3]), float(routed[3])
+    )
+    assert set(said) == {"member_probabilities", "vector_shape", "leading_member", "routed_score"}
+    assert list(said["member_probabilities"]) == list(MEMBERS)
+    assert said["member_probabilities"] == {
+        label: pytest.approx(float(v), abs=1e-9)
+        for label, v in zip(MEMBERS, probabilities[3], strict=True)
+    }
+    assert list(said["vector_shape"]) == list(SHAPE_COLUMNS)
+    assert said["routed_score"] == pytest.approx(float(routed[3]), abs=1e-9)
+    # The leading member is a fact of the inputs: the largest probability on the row.
+    assert said["leading_member"] == MEMBERS[int(np.argmax(probabilities[3]))]
+    assert leading_member(MEMBERS, [0.0, 0.0, 0.0, 0.0]) is None
+
+
+def test_a_row_whose_written_score_is_not_the_routers_own_names_no_member():
+    """The restoration raised it or added it, so no member answered the score that was written."""
+    fit, probabilities = fitted()
+    columns = features(probabilities)
+    routed = routed_scores(fit.full, columns)
+    read = [float(v) for v in columns[0]]
+    raised = row_explanation(MEMBERS, read, float(routed[0]), float(routed[0]) + 0.1)
+    assert raised["leading_member"] is None
+    assert raised["routed_score"] == pytest.approx(float(routed[0]), abs=1e-9)
+    assert raised["member_probabilities"] is not None
+    added = row_explanation(MEMBERS, None, None, 0.7)
+    assert added == {
+        "member_probabilities": None,
+        "vector_shape": None,
+        "leading_member": None,
+        "routed_score": None,
+    }
+    with pytest.raises(ValueError, match="columns against members"):
+        row_explanation(MEMBERS, read[:-1], float(routed[0]), float(routed[0]))
+
+
+def test_muting_a_member_hands_the_model_a_row_features_would_have_made():
+    """Muting changes the shape of the vector too, so the shape columns are rebuilt.
+
+    This asserts on the ROW handed to the booster and not only on the score it gives. A score
+    cannot see a stale shape column unless the booster happens to split on one, and these
+    boosters split on the member columns alone: zeroing one entry of the already-built feature
+    matrix and leaving the six summaries stale, which is the exact bug muted_scores exists to
+    prevent, gives bit-identical predictions on this fixture.
+    """
+    fit, probabilities = fitted(n=200)
+    muted = muted_scores(fit.full, probabilities)
+    assert muted.shape == (len(probabilities), len(MEMBERS))
+    seen = []
+    for member in range(len(MEMBERS)):
+        silenced = probabilities.astype(np.float64).copy()
+        silenced[:, member] = 0.0
+        rebuilt = features(silenced)
+        assert np.array_equal(muted[:, member], routed_scores(fit.full, rebuilt))
+
+        # The row the booster was handed must be the row features() makes of the silenced
+        # vector, summaries and all, and NOT the original row with one entry set to zero.
+        stale = features(probabilities).copy()
+        stale[:, member] = 0.0
+        differs = ~np.isclose(rebuilt[:, len(MEMBERS) :], stale[:, len(MEMBERS) :])
+        seen.append(bool(differs.any()))
+    assert all(seen), "muting must move the shape summaries, or there is nothing to rebuild"
+
+
+def test_the_member_a_row_is_answered_from_is_the_one_whose_muting_lowers_it_most():
+    fit, probabilities = fitted(n=200)
+    routed = routed_scores(fit.full, features(probabilities))
+    muted = muted_scores(fit.full, probabilities)
+    lowered = routed[:, None] - muted
+    answered = [answered_from(MEMBERS, float(routed[i]), muted[i]) for i in range(len(routed))]
+    # Without this the loop below only ever takes its "no member is named" branch, and the rule
+    # the function exists for is asserted by nothing: replacing its body with `return None` would
+    # leave this test passing.
+    assert sum(name is not None for name in answered) > len(routed) // 10
+    for i, name in enumerate(answered):
+        if lowered[i].max() > 0.0:
+            assert name == MEMBERS[int(np.argmax(lowered[i]))]
+        else:
+            assert name is None  # no member's silence lowers the score, so none is named
+    # Muting is not a decomposition: the deltas do not add up to the score.
+    assert not np.allclose(lowered.sum(axis=1), routed)
+
+
+def test_what_muting_says_of_a_row_follows_the_same_own_row_rule():
+    fit, probabilities = fitted(n=50)
+    routed = routed_scores(fit.full, features(probabilities))
+    muted = muted_scores(fit.full, probabilities)
+    own = muted_explanation(MEMBERS, float(routed[1]), muted[1], float(routed[1]))
+    assert list(own["muted"]) == list(MEMBERS)
+    assert own["answered_from"] in (*MEMBERS, None)
+    raised = muted_explanation(MEMBERS, float(routed[1]), muted[1], float(routed[1]) + 0.1)
+    assert raised["muted"] == own["muted"] and raised["answered_from"] is None
+    assert muted_explanation(MEMBERS, None, None, 0.4) == {"muted": None, "answered_from": None}

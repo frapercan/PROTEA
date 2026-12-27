@@ -175,9 +175,11 @@ OUTSIDE_THE_MODEL = "outside_the_model"
 
 #: The allowance: each piece whose concept is still a proposal, as ``"<kind>:<name>"``
 #: (``operation`` or ``table``), with the proposal it waits for: today the tables and the
-#: loaders of the three stores ADR-D75 declares, until the names release records them.
+#: loaders of the three stores ADR-D75 declares, and the router's fit and apply (ADR-D76),
+#: until the names release records them.
 AWAITING_A_CONCEPT: Mapping[str, str] = MappingProxyType(
     {
+        "operation:apply_stratum_router": "stratum_router",
         "operation:fit_stratum_router": "stratum_router",
         "operation:load_observation_store": "observation_store",
         "operation:load_ontology_history": "ontology_history_store",
