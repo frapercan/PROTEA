@@ -41,6 +41,16 @@ class RouterShape:
     threads: int = 8
 
     def parameters(self) -> dict[str, Any]:
+        """What LightGBM is told, including the two flags that keep the fit reproducible.
+
+        ``deterministic`` and ``force_col_wise`` are set because the fit runs on several
+        threads, and without them LightGBM's histogram construction varies with the order
+        the threads finish, so two fits of the same rows with the same seed need not give
+        the same booster. The weights document names every booster by its sha256 and a
+        routed row's explanation is read through the booster that digest names, so a fit
+        that cannot be reproduced from the same rows leaves an explanation nothing can
+        reproduce either.
+        """
         return {
             "objective": "binary",
             "learning_rate": self.learning_rate,
@@ -52,6 +62,8 @@ class RouterShape:
             "verbose": -1,
             "num_threads": self.threads,
             "seed": self.seed,
+            "deterministic": True,
+            "force_col_wise": True,
         }
 
 
