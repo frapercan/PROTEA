@@ -6,10 +6,13 @@ the inner curves stop with the patience every curve and their sum share, the cho
 are the curves' least values in the declared order, and a rerun gives the same trees.
 The apply reads a table through the model's declared inputs and restores each
 candidate within its target's candidates, which is the platform's hierarchy
-restoration kept to the candidates.
+restoration kept to the candidates. The boosters the operation stores are held
+to the kind and the digest their entries in the weights document name.
 """
 
 from __future__ import annotations
+
+import hashlib
 
 import numpy as np
 import pyarrow as pa
@@ -18,7 +21,10 @@ from pydantic import ValidationError
 
 from protea.core.hierarchy_restoration import restore
 from protea.core.operating_point.hierarchy import restore_with_counts
-from protea.core.operations.fit_own_annotation_ranker import FitOwnAnnotationRankerPayload
+from protea.core.operations.fit_own_annotation_ranker import (
+    FitOwnAnnotationRankerPayload,
+    booster_entries,
+)
 from protea.core.own_annotation_ranker.apply import (
     ModelInputs,
     booster_scores,
@@ -133,6 +139,49 @@ def test_the_importance_is_a_share_of_the_gain() -> None:
     shares = feature_importance(booster)
     assert set(shares) == {"x", "y", "aspect"} and sum(shares.values()) == pytest.approx(1.0)
     assert next(iter(shares)) == "x"
+
+
+class _StoreThatKeepsWhatItIsGiven:
+    """A calibration store that keeps the bodies put in it, and answers nothing else."""
+
+    def __init__(self) -> None:
+        self.bodies: dict[str, bytes] = {}
+
+    def put(self, key: str, body: bytes) -> None:
+        self.bodies[key] = body
+
+
+def test_the_boosters_are_stored_under_the_rankers_kind_and_their_own_digest() -> None:
+    """What the fit's own call site writes, held to the bytes the store received.
+
+    The apply resolves a booster through the uri its entry carries, so a booster written under
+    another mechanism's kind still applies and only the store's key names lie: nothing
+    downstream fails, and nothing warns. The entries are therefore held here to the ranker's
+    own kind, to the digest of the body the store was given, and to naming the choice, and the
+    fold, the fit made.
+    """
+    fitted = _fit(_rows())
+    nested = fitted.nested
+    store = _StoreThatKeepsWhatItIsGiven()
+    entries = booster_entries(store, fitted)
+    assert set(entries) == {"full", "folds"}
+    assert set(entries["full"]) == {"choice", "uri", "sha256", "bytes"}
+    assert all(set(e) == {"fold", "choice", "uri", "sha256", "bytes"} for e in entries["folds"])
+    assert entries["full"]["choice"] == fitted.describe(nested.full_choice)
+    assert [entry["fold"] for entry in entries["folds"]] == [
+        fold_fit.fold for fold_fit in nested.fold_fits
+    ]
+    assert [entry["choice"] for entry in entries["folds"]] == [
+        fitted.describe(fold_fit.choice) for fold_fit in nested.fold_fits
+    ]
+    models = [nested.full_model, *(fold_fit.model for fold_fit in nested.fold_fits)]
+    for entry, model in zip([entries["full"], *entries["folds"]], models, strict=True):
+        body = model.model_to_string().encode()
+        digest = hashlib.sha256(body).hexdigest()
+        assert entry["uri"] == f"model-weights/own_annotation_ranker/booster-{digest}.txt"
+        assert store.bodies[entry["uri"]] == body
+        assert entry["sha256"] == digest and entry["bytes"] == len(body)
+    assert len(store.bodies) == len(models)
 
 
 def _table() -> pa.Table:
