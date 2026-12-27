@@ -174,6 +174,28 @@ class TestTheComparatorsOverEverySource:
         matrix = _matrix([[0.5, 0.5], [0.0, 0.4], [1.0, 0.2]])
         assert consensus(matrix).tolist() == pytest.approx([0.75, 0.4, 1.0])
 
+    def test_the_consensus_is_at_or_above_the_maximum_on_every_row(self) -> None:
+        """Which of the two rules adds mass is a property of the formulas, not of a reading.
+
+        The recipe's maximum is the conservative rule and the consensus is the one that adds,
+        because for scores in [0, 1] dropping all but one factor of the product leaves that
+        source's own score, so the consensus cannot fall below any of them and therefore not
+        below their maximum. The module docstring prices that added mass at the break-even bar
+        and records the windows where it was measured to pay; this pins the ordering the
+        pricing assumes, so an edit cannot quietly swap which rule is the cautious one.
+        """
+        rng = np.random.default_rng(26122026)
+        for sources in (1, 2, 3, 7):
+            scores = np.round(rng.random((200, sources)), 3)
+            scores[0] = 0.0  # a row no source proposes: both rules say nothing
+            scores[1] = 1.0  # a row every source is certain of
+            matrix = SourceMatrix(tuple(f"source{i}" for i in range(sources)), scores, scores > 0)
+            both = consensus(matrix), maximum_of(matrix)[0]
+            assert np.all(both[0] >= both[1] - 1e-12), f"{sources} sources"
+            assert both[0][0] == pytest.approx(0.0)
+            assert both[1][0] == pytest.approx(0.0)
+            assert both[0][1] == pytest.approx(1.0)
+
     def test_the_votes_weights_are_fitted_on_the_training_folds_alone(self) -> None:
         rng = np.random.default_rng(4)
         n = 1200
