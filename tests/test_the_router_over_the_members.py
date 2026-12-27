@@ -327,3 +327,55 @@ def test_what_muting_says_of_a_row_follows_the_same_own_row_rule():
     raised = muted_explanation(MEMBERS, float(routed[1]), muted[1], float(routed[1]) + 0.1)
     assert raised["muted"] == own["muted"] and raised["answered_from"] is None
     assert muted_explanation(MEMBERS, None, None, 0.4) == {"muted": None, "answered_from": None}
+
+
+# That the flags do what the record claims ------------------------------------------------
+
+
+class _StoreThatKeepsWhatItIsGiven:
+    """A calibration store that keeps the bodies put in it, and answers nothing else."""
+
+    def __init__(self) -> None:
+        self.bodies: dict[str, bytes] = {}
+
+    def put(self, key: str, body: bytes) -> None:
+        self.bodies[key] = body
+
+
+def test_two_fits_of_the_same_rows_name_the_same_booster() -> None:
+    """The flags are asserted elsewhere from the parameter block, which is what the fit is TOLD.
+    This asserts what it DOES: the document names each booster by its model text's own sha256,
+    so if two fits of identical rows under identical shape produced different text the digest
+    would name a booster nothing can rebuild and the record's reproducibility claim would be
+    empty. The digest is taken through the deployed call site rather than recomputed here.
+    """
+    from protea.core.operations._boosters import stored_booster
+
+    probabilities, labels, mass, folds = rows()
+    shape = RouterShape(rounds=20, seed=11, minimum_rows_per_leaf=15)
+    digests = []
+    for _ in range(2):
+        fit = fit_router(MEMBERS, probabilities, labels, mass, folds, shape=shape)
+        store = _StoreThatKeepsWhatItIsGiven()
+        digests.append(
+            [
+                stored_booster(store, "stratum_router", fit.models[f], {})["sha256"]
+                for f in sorted(fit.models)
+            ]
+            + [stored_booster(store, "stratum_router", fit.full, {})["sha256"]]
+        )
+    assert digests[0] == digests[1], "the same rows under the same shape named other boosters"
+    assert len(set(digests[0])) == len(digests[0]), "two of one fit's boosters share a digest"
+
+
+def test_a_different_seed_names_a_different_booster() -> None:
+    """The converse, so the test above cannot pass on a model too small to differ at all."""
+    from protea.core.operations._boosters import stored_booster
+
+    probabilities, labels, mass, folds = rows()
+    named = []
+    for seed in (11, 12):
+        shape = RouterShape(rounds=20, seed=seed, minimum_rows_per_leaf=15)
+        fit = fit_router(MEMBERS, probabilities, labels, mass, folds, shape=shape)
+        named.append(stored_booster(_StoreThatKeepsWhatItIsGiven(), "k", fit.full, {})["sha256"])
+    assert named[0] != named[1], "the seed moved nothing, so the fixture cannot show determinism"
