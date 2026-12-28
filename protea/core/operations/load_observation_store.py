@@ -80,6 +80,7 @@ CONTENT_FILES: Final[tuple[str, ...]] = (
     "step_instrument_state.parquet",
     "seam_checks.parquet",
     "attribution_counts.parquet",
+    "attribution_joint_counts.parquet",
     "graph_only_cause_counts.parquet",
 )
 #: The manifest's names of the two stores an observation store read, by manifest sha256.

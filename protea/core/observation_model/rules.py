@@ -56,6 +56,13 @@ PRIMARY_CLASSES: Final[tuple[str, ...]] = (
     "unresolved",
     "unattributed",
 )
+#: The families of :data:`PRIMARY_CLASSES`, in bit order (bit ``i`` of a families mask is
+#: ``FAMILIES[i]``). Derived from the classes themselves, so a class added to the tuple
+#: above cannot leave a family unnamed: the part before the colon is the family, and a
+#: class with no colon is its own.
+FAMILIES: Final[tuple[str, ...]] = tuple(sorted({name.split(":")[0] for name in PRIMARY_CLASSES}))
+
+
 #: The flags, in bit order (bit ``i`` of a flags mask is ``FLAGS[i]``).
 FLAGS: Final[tuple[str, ...]] = (
     "campaign_block",

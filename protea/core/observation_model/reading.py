@@ -35,6 +35,7 @@ from protea.core.observation_model.tally import (
     cause_rows,
     counts_rows,
     instance_blocks,
+    joint_rows,
     lag_record,
     order_effect,
     review_list,
@@ -127,6 +128,7 @@ def observe(request: Request, *, own: bool = True, report: Report | None = None)
         "step_instrument_state.parquet": states,
         "seam_checks.parquet": checks,
         "attribution_counts.parquet": counts,
+        "attribution_joint_counts.parquet": joint_rows(tally, instance.cut),
         "graph_only_cause_counts.parquet": cause_rows(tally, instance.cut),
     }
     return Observation(instance.cut, tables, record)
