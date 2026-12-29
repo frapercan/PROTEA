@@ -80,7 +80,7 @@ is 81.15 % before and 81.15 % after, and on the training population 63.27 % both
 times. A class that absorbed a residual into the instrument side would have been
 worth less for being worth more.
 
-Three choices inside that, each measured rather than preferred.
+Four choices inside that, each measured rather than preferred.
 
 **Rule 12, not a new rule at the end.** A sixteenth rule before ``_otherwise`` would
 renumber ``otherwise`` and make ``first_rule`` in the new store incomparable with the
@@ -94,6 +94,15 @@ guard is in rule 12 itself since first match wins; a test fails if it is removed
 **``retraction`` only, not ``negation``.** A negation is an assertion added, not a
 statement taken back, and its 4,759 pairs stay listed.
 
+**A coarse step that CONTAINS a declared scope seam is left alone.** The end-to-end
+scenario caught this, not a reading: its one unattributed event is the same curated loss
+at a coarse step carrying ``seam_inside_step``, where rules 4 and 5 stand down precisely
+because the step's changes cannot be told apart from the seam's. A withdrawal cannot be
+claimed where a scope change would look identical, so the guard reads both the event's
+flags and the step's. It costs **0 pairs** in the built store, whose four axes have only
+atomic steps, so the flag appears nowhere in the table at all; it is there for the lattice
+stores that do carry coarse steps.
+
 What the platform holds
 -----------------------
 
@@ -101,6 +110,10 @@ What the platform holds
 ``RuleRow(12, ...)``, given by ``_curated``. ``FAMILIES`` is derived from
 ``PRIMARY_CLASSES``, so the world family needed no edit, which is what that derivation
 was for.
+
+``A99999`` of the end-to-end scenario now carries matching rules ``(4, 12, 15)`` where it
+carried ``(4, 15)``: rule 4 still gives the class and the extra match is recorded rather
+than hidden, which is what invariant 45 asks for.
 
 Rules 2, 3, 4 and 7 still win where they match, which is 0.67 % of curated losses in
 the built store (``instrument:ontology_rule`` 67,741 pairs, ``instrument:identity``

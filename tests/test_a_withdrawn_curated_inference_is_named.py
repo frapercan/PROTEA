@@ -51,6 +51,17 @@ class TestTheChangeIsConfinedToWhatRuleFifteenCaught:
         """Rule 14 comes later, so the guard has to live in rule 12 itself."""
         assert attribute(_loss(merges_known=False)).primary == "unresolved"
 
+    def test_a_coarse_step_holding_a_seam_is_still_left_to_the_review(self) -> None:
+        """Rules 4 and 5 stand down at such a step because its changes cannot be told
+        apart from the seam's, so a withdrawal cannot be claimed there either. The
+        end-to-end scenario's one unattributed event is exactly this case."""
+        assert attribute(_loss(event_flags=frozenset({"seam_inside_step"}))).primary == (
+            "unattributed"
+        )
+        assert attribute(_loss(step_flags=frozenset({"seam_inside_step"}))).primary == (
+            "unattributed"
+        )
+
     def test_an_ontology_loss_still_belongs_to_rule_two(self) -> None:
         found = attribute(_loss(cause="ontology"))
         assert found.primary == "instrument:ontology"

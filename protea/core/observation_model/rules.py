@@ -271,10 +271,21 @@ def _curated(x: EventInputs) -> Match | None:
         return Match("world:new_assertion")
     # The symmetric loss. A curated gain is a world event here, so a curated retraction
     # having had no class was an omission in the table rather than a position: it is a
-    # statement being taken back, by a curator, on this protein. ``merges_known`` is
-    # required because rule 14 comes later and a loss whose merges are unknown may be the
-    # merge rather than the withdrawal, which stays ``unresolved``.
-    if x.event == "loss" and x.cause == "retraction" and x.merges_known:
+    # statement being taken back, by a curator, on this protein.
+    #
+    # Two guards, and neither is free. ``merges_known`` is required because rule 14 comes
+    # later and a loss whose merges are unknown may be the merge rather than the
+    # withdrawal, which stays ``unresolved``. And a coarse step that CONTAINS a declared
+    # scope seam is left alone: ``seam_inside_step`` says the step's changes cannot be
+    # told apart from the seam's, which is why rules 4 and 5 stand down there, and a
+    # withdrawal cannot be claimed where a scope change would look the same.
+    if (
+        x.event == "loss"
+        and x.cause == "retraction"
+        and x.merges_known
+        and "seam_inside_step" not in x.event_flags
+        and "seam_inside_step" not in x.step_flags
+    ):
         return Match("world:withdrawn_inference")
     return None
 
