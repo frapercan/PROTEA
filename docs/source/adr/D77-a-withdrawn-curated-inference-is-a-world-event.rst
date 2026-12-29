@@ -106,6 +106,19 @@ stores that do carry coarse steps.
 What the platform holds
 -----------------------
 
+``protea.core.observation_model.shares``, because nothing in the platform read the
+attribution tables at all: every figure taken from an observation store so far, the ones in
+this record included, came from scripts written beside it, which is how three readings in a
+row went wrong the same way. A ``Reading`` carries the population, the grain and the unit it
+was read at, and two of them refuse to be added unless all three agree; a committee is read
+apart into its families rather than matched as a string; a population the table does not
+hold is a refusal rather than an empty reading, because a silent zero reads like an answer;
+and the families are passed in from the manifest's own vocabulary rather than imported, so a
+store is read with the words IT recorded and not the running revision's. Read through it,
+``4ed61ca5`` gives back every figure above, by a path that shares no code with the scripts
+that first produced them, and reports **0 cells** whose two grains disagree on either
+population.
+
 ``protea.core.observation_model.rules``: the class in ``PRIMARY_CLASSES``, declared by
 ``RuleRow(12, ...)``, given by ``_curated``. ``FAMILIES`` is derived from
 ``PRIMARY_CLASSES``, so the world family needed no edit, which is what that derivation
