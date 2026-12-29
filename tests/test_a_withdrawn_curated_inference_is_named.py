@@ -42,8 +42,12 @@ class TestTheClassIsNamed:
         assert WITHDRAWN in row.classes
 
     def test_it_joins_the_world_family_and_adds_no_new_one(self) -> None:
+        """Stated as the invariant and not as the tuple: ADR-D78 adds a family of its own,
+        and this record's claim is that THIS class added none."""
         assert WITHDRAWN.split(":")[0] == "world"
-        assert FAMILIES == ("censored", "instrument", "unattributed", "unresolved", "world")
+        assert set(FAMILIES) == {
+            name.split(":")[0] for name in PRIMARY_CLASSES if name != WITHDRAWN
+        }
 
 
 class TestTheChangeIsConfinedToWhatRuleFifteenCaught:
@@ -102,8 +106,9 @@ class TestNothingElseMoves:
             found = attribute(EventInputs(event="loss", group=group, cause="retraction"))
             assert found.primary != WITHDRAWN, group
 
-    def test_a_curated_tier_change_is_still_unattributed(self) -> None:
-        """The `_CHANGES` gate is a separate gap and this change does not close it."""
+    def test_a_curated_tier_change_is_not_this_class(self) -> None:
+        """The ``_CHANGES`` gate is a separate gap, closed by ADR-D78 and not by this
+        record: a tier move is named for its grain, never for a withdrawal."""
         for event in ("evidence_upgrade", "evidence_downgrade"):
             found = attribute(EventInputs(event=event, group="curated"))
-            assert found.primary == "unattributed", event
+            assert found.primary == "statement:tier_move", event

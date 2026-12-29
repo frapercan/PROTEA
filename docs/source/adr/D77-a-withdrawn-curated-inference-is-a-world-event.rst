@@ -4,8 +4,12 @@ A withdrawn curated inference is a world event, named rather than left unattribu
 Status
 ------
 
-Proposed. 2026-12-29. Waiting for the author's word on whether the class enters the
-vocabulary, which is why the store is not rebuilt in this change.
+Accepted. 2026-12-29, by the author's word on the class entering the vocabulary. He
+asked, in the same breath, that the failure review list be attacked before any heavy
+computation is launched, so the store is still not rebuilt in this change: every
+vocabulary change the list forces rides in one rebuild rather than in two of twelve
+hours each. :doc:`ADR-D78 </adr/D78-a-tier-move-is-a-different-grain>` is what it forced,
+and it is what the tier gate named here as untouched turned out to be.
 
 Context
 -------

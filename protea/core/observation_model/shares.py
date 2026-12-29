@@ -12,6 +12,13 @@ once per channel holding the term, while ``attribution_joint_counts`` holds one 
 transition. The two are different questions, and summing across them is the same class of
 error as summing across populations.
 
+**One file holds two grains.** The tier moves of ADR-D78 are written to
+``attribution_counts`` with one row per (protein, term), not one per channel, which is why
+``statement`` is a grain here and shares that file with ``channel``. Until those rows have
+a table of their own, a reader has to be told them by name:
+:func:`classes_per_channel` refuses them and :func:`tier_moves` reads them at their own
+grain, so a share of statements can never be added to a share of channel verdicts.
+
 Shares are returned, never printed, and a reading of no rows is an empty reading rather
 than a zero: a population a store does not hold is a refusal, because a silent zero reads
 like an answer.
@@ -33,8 +40,19 @@ from protea.core.knowledge_presence.counts import POPULATIONS
 #: The grains an observation store holds, and the file each is read from.
 GRAINS: Final[Mapping[str, str]] = {
     "channel": "attribution_counts.parquet",
+    "statement": "attribution_counts.parquet",
     "transition": "attribution_joint_counts.parquet",
 }
+#: The events ``attribution_counts`` holds at the statement grain: one row per (protein,
+#: term), carrying the statement's best channel at the later end rather than the channel
+#: that observed the change (ADR-D78). The joint table gives every one of them exactly one
+#: channel, where a gain draws up to six, which is how the grain was found. Named here
+#: rather than derived, because no column of either table distinguishes them: an event
+#: added at this grain has to be added to this set too, and only a table of their own
+#: removes the need for it.
+STATEMENT_GRAIN_EVENTS: Final[frozenset[str]] = frozenset(
+    {"evidence_upgrade", "evidence_downgrade"}
+)
 
 
 class SharesRefused(ValueError):
@@ -123,8 +141,8 @@ def _checked(table: pa.Table, population: str, grain: str) -> dict[str, list]:
             f"the table holds populations {sorted(held)} and not {population!r}; a reading "
             "of it would be an empty one, which reads like an answer"
         )
-    if grain == "channel" and "primary_class" not in table.schema.names:
-        raise SharesRefused("the channel grain wants attribution_counts, with primary_class")
+    if grain in ("channel", "statement") and "primary_class" not in table.schema.names:
+        raise SharesRefused(f"the {grain} grain wants attribution_counts, with primary_class")
     if grain == "transition" and "families" not in table.schema.names:
         raise SharesRefused("the transition grain wants attribution_joint_counts, with families")
     return table.to_pydict()
@@ -134,8 +152,13 @@ def classes_per_channel(counts: pa.Table, population: str, event: str) -> Readin
     """One population's channel verdicts of one event, by primary class.
 
     The unit is ``pairs``: one (protein, term) movement counted once per channel that holds
-    the term, which is what ``attribution_counts`` is.
+    the term, which is what ``attribution_counts`` is for every event but the tier moves.
     """
+    if event in STATEMENT_GRAIN_EVENTS:
+        raise SharesRefused(
+            f"{event!r} is written once per (protein, term) and not once per channel: read "
+            "it with tier_moves, because a channel share of it is a share of another grain"
+        )
     rows = _checked(counts, population, "channel")
     by_name: Counter[str] = Counter()
     for index in range(len(rows["pairs"])):
@@ -146,6 +169,34 @@ def classes_per_channel(counts: pa.Table, population: str, event: str) -> Readin
         grain="channel",
         event=event,
         unit="pairs",
+        total=sum(by_name.values()),
+        by_name=dict(by_name),
+    )
+
+
+def tier_moves(counts: pa.Table, population: str, event: str) -> Reading:
+    """One population's tier moves of one direction, by the class they were given.
+
+    The unit is ``statements`` and not ``pairs``: the column is still called ``pairs``,
+    because these rows sit in the channel-grain table, but what it counts here is one
+    (protein, term) once. Naming the unit is the point, since a :class:`Reading` of
+    statements refuses to be added to one of channel verdicts.
+    """
+    if event not in STATEMENT_GRAIN_EVENTS:
+        raise SharesRefused(
+            f"{event!r} is written once per channel, not once per (protein, term): read it "
+            "with classes_per_channel"
+        )
+    rows = _checked(counts, population, "statement")
+    by_name: Counter[str] = Counter()
+    for index in range(len(rows["pairs"])):
+        if rows["population"][index] == population and rows["event"][index] == event:
+            by_name[rows["primary_class"][index]] += rows["pairs"][index]
+    return Reading(
+        population=population,
+        grain="statement",
+        event=event,
+        unit="statements",
         total=sum(by_name.values()),
         by_name=dict(by_name),
     )
@@ -196,15 +247,22 @@ def in_any_committee(reading: Reading, family: str) -> int:
 
 def channels_per_transition(
     counts: pa.Table, joint: pa.Table, population: str
-) -> tuple[int, int, int]:
-    """``(transitions, channel verdicts, cells whose two grains disagree)``.
+) -> tuple[int, int, int, int]:
+    """``(transitions, channel verdicts, cells whose grains disagree, cells agreeing only
+    trivially)``.
 
     The third is the check worth having: every cell's ``sum(channels x transitions)`` must
     equal its ``sum(pairs)``, since the joint table is the same events regrouped. A
     non-zero count means the two tables were not built from one pass and no share of
     either can be trusted.
+
+    The fourth is that check reporting its own strength. A cell every one of whose
+    transitions drew exactly one channel verdict agrees whenever ``pairs == transitions``,
+    which the statement-grain events satisfy by construction, so counting those as checks
+    passed would overstate what was checked.
     """
     cells: Counter[tuple] = Counter()
+    single: dict[tuple, bool] = {}
     joint_rows = _checked(joint, population, "transition")
     transitions = verdicts = 0
     for index in range(len(joint_rows["transitions"])):
@@ -218,6 +276,7 @@ def channels_per_transition(
         transitions += count
         verdicts += count * joint_rows["channels"][index]
         cells[key] += count * joint_rows["channels"][index]
+        single[key] = single.get(key, True) and joint_rows["channels"][index] == 1
     count_rows = _checked(counts, population, "channel")
     for index in range(len(count_rows["pairs"])):
         if count_rows["population"][index] != population:
@@ -227,15 +286,22 @@ def channels_per_transition(
             for name in ("instance", "frame", "earlier", "later", "aspect", "event")
         )
         cells[key] -= count_rows["pairs"][index]
-    return transitions, verdicts, sum(1 for left in cells.values() if left)
+    return (
+        transitions,
+        verdicts,
+        sum(1 for left in cells.values() if left),
+        sum(1 for key, left in cells.items() if not left and single.get(key, False)),
+    )
 
 
 __all__ = [
     "GRAINS",
+    "STATEMENT_GRAIN_EVENTS",
     "Reading",
     "SharesRefused",
     "channels_per_transition",
     "classes_per_channel",
     "families_per_transition",
     "in_any_committee",
+    "tier_moves",
 ]

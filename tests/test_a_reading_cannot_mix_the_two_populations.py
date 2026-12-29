@@ -11,12 +11,14 @@ import pyarrow as pa
 import pytest
 
 from protea.core.observation_model.shares import (
+    STATEMENT_GRAIN_EVENTS,
     Reading,
     SharesRefused,
     channels_per_transition,
     classes_per_channel,
     families_per_transition,
     in_any_committee,
+    tier_moves,
 )
 
 FAMILIES = ("censored", "instrument", "unattributed", "unresolved", "world")
@@ -168,8 +170,10 @@ class TestTheTwoGrainsAreHeldToEachOther:
                 "transitions": 5,
             }
         )
-        transitions, verdicts, mismatched = channels_per_transition(counts, joint, "at_risk")
-        assert (transitions, verdicts, mismatched) == (5, 10, 0)
+        transitions, verdicts, mismatched, trivial = channels_per_transition(
+            counts, joint, "at_risk"
+        )
+        assert (transitions, verdicts, mismatched, trivial) == (5, 10, 0, 0)
 
     def test_a_cell_whose_grains_disagree_is_counted(self) -> None:
         counts = _counts(
@@ -185,3 +189,97 @@ class TestTheTwoGrainsAreHeldToEachOther:
             }
         )
         assert channels_per_transition(counts, joint, "at_risk")[2] == 1
+
+
+class TestAStatementGrainEventIsNotReadAsAChannelOne:
+    """``attribution_counts`` holds the tier moves at one row per (protein, term) and
+    everything else at one row per channel verdict (ADR-D78). One file, two grains, and no
+    column distinguishes them, so the reader is told them by name and refuses each at the
+    other's door."""
+
+    def test_the_two_tier_events_are_the_statement_grain_set(self) -> None:
+        assert STATEMENT_GRAIN_EVENTS == {"evidence_upgrade", "evidence_downgrade"}
+
+    def test_a_channel_share_of_a_tier_move_is_refused_and_points_at_the_reader(self) -> None:
+        counts = _counts(
+            {
+                "population": "at_risk",
+                "event": "evidence_upgrade",
+                "primary_class": "statement:tier_move",
+                "pairs": 7,
+            }
+        )
+        for event in sorted(STATEMENT_GRAIN_EVENTS):
+            with pytest.raises(SharesRefused, match="tier_moves"):
+                classes_per_channel(counts, "at_risk", event)
+
+    def test_a_tier_reading_of_a_channel_event_is_refused_the_other_way(self) -> None:
+        counts = _counts(
+            {"population": "at_risk", "event": "loss", "primary_class": "world:x", "pairs": 7}
+        )
+        with pytest.raises(SharesRefused, match="classes_per_channel"):
+            tier_moves(counts, "at_risk", "loss")
+
+    def test_a_tier_move_is_read_at_its_own_grain_in_its_own_unit(self) -> None:
+        counts = _counts(
+            {
+                "population": "at_risk",
+                "event": "evidence_downgrade",
+                "primary_class": "statement:tier_move",
+                "pairs": 9,
+            },
+            {
+                "population": "swissprot_same_sequence",
+                "event": "evidence_downgrade",
+                "primary_class": "statement:tier_move",
+                "pairs": 4,
+            },
+        )
+        found = tier_moves(counts, "at_risk", "evidence_downgrade")
+        assert (found.grain, found.unit, found.total) == ("statement", "statements", 9)
+        assert found.by_name == {"statement:tier_move": 9}
+
+    def test_statements_cannot_be_added_to_channel_verdicts(self) -> None:
+        statements = _reading(grain="statement", unit="statements")
+        with pytest.raises(SharesRefused, match="they count different things"):
+            statements + _reading(grain="channel", unit="pairs")
+
+    def test_a_cell_that_agrees_only_trivially_is_reported_as_such(self) -> None:
+        """Every transition of the cell drew one channel, so ``pairs == transitions`` is
+        all the agreement says. Counting it as a check passed overstates the check."""
+        counts = _counts(
+            {
+                "population": "at_risk",
+                "event": "evidence_upgrade",
+                "primary_class": "statement:tier_move",
+                "pairs": 5,
+            }
+        )
+        joint = _counts(
+            {
+                "population": "at_risk",
+                "event": "evidence_upgrade",
+                "families": 1 << FAMILIES.index("unattributed"),
+                "channels": 1,
+                "transitions": 5,
+            }
+        )
+        assert channels_per_transition(counts, joint, "at_risk") == (5, 5, 0, 1)
+
+    def test_a_store_that_recorded_the_new_family_is_read_with_its_own_words(self) -> None:
+        """The families come from the manifest, so a store built after ADR-D78 is read
+        with six and one built before it with five, and neither is read with the other's."""
+        six = ("censored", "instrument", "statement", "unattributed", "unresolved", "world")
+        joint = _counts(
+            {
+                "population": "at_risk",
+                "event": "evidence_upgrade",
+                "families": 1 << six.index("statement"),
+                "channels": 1,
+                "transitions": 11,
+            }
+        )
+        found = families_per_transition(joint, "at_risk", "evidence_upgrade", six)
+        assert found.by_name == {"statement": 11}
+        stale = families_per_transition(joint, "at_risk", "evidence_upgrade", FAMILIES)
+        assert stale.by_name == {"unattributed": 11}

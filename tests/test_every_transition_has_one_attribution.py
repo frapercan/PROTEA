@@ -35,6 +35,7 @@ from protea.core.observation_model.rules import (
     Support,
     attribute,
 )
+from protea.core.observation_model.tally import review_list
 from tests.helpers import observation_model as scenario
 
 GROUPS = ("truth", "curated", "phylogenetic", *sorted(ELECTRONIC_GROUPS))
@@ -147,8 +148,56 @@ def test_the_unattributed_and_unresolved_pairs_are_listed_for_review(
         )
         assert review[f"{name}_pairs"] == held
         assert sum(c["pairs"] for c in review["cells"] if c["class"] == name) == held
-    # The scenario's curated retraction and its evidence upgrades match no rule of the table.
-    assert review["unattributed_pairs"] > 0
+    # After ADR-D77 and ADR-D78 the scenario has nothing left to review: its curated
+    # retraction is a withdrawn inference and its evidence upgrades are tier moves. An empty
+    # list agreeing with an empty table proves only that both are empty, so the mechanism is
+    # tested with content of its own just below.
+    assert (review["unattributed_pairs"], review["unresolved_pairs"]) == (0, 0)
+    assert review["cells"] == []
+
+
+def test_the_review_list_carries_an_event_that_no_rule_explains() -> None:
+    """Invariant 45 with something in it. A flicker matches no rule of the table, so one has
+    to reach the list, keyed by frame, step, group and event, and nothing else may: not an
+    explained class, and not the reading population, which the list is not of."""
+    assert attribute(EventInputs(event="flicker", group="truth")).primary == "unattributed"
+    cell = {"frame": "cut_axis", "earlier": 183, "later": 194, "group": "truth"}
+    rows = [
+        {
+            **cell,
+            "population": "at_risk",
+            "primary_class": "unattributed",
+            "event": "flicker",
+            "pairs": 7,
+        },
+        {
+            **cell,
+            "population": "at_risk",
+            "primary_class": "unresolved",
+            "event": "gain",
+            "pairs": 3,
+        },
+        {
+            **cell,
+            "population": "at_risk",
+            "primary_class": "world:retraction",
+            "event": "loss",
+            "pairs": 9,
+        },
+        {
+            **cell,
+            "population": "swissprot_same_sequence",
+            "primary_class": "unattributed",
+            "event": "flicker",
+            "pairs": 5,
+        },
+    ]
+    found = review_list(rows)
+    assert (found["unattributed_pairs"], found["unresolved_pairs"]) == (7, 3)
+    assert [(c["class"], c["event"], c["pairs"]) for c in found["cells"]] == [
+        ("unattributed", "flicker", 7),
+        ("unresolved", "gain", 3),
+    ]
 
 
 def test_without_the_ontology_history_every_event_says_so(observation: Observation) -> None:
