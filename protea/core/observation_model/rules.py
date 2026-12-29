@@ -24,6 +24,14 @@ hidden as world knowledge (the critique, issue 3). A needed input missing is
 mechanism; no class or flag removes an event from the store, the population or the scored
 truth.
 
+**A withdrawn inference is a world event, not an instrument one.** Rule 12 gives a curated
+gain ``world:new_assertion`` and its retraction ``world:withdrawn_inference``: a curator
+takes back a statement about this protein, and measured on the built store the statement
+does not survive it (no channel holds the term afterwards in 92.2 % of cases, and the term
+was never in the truth set at either end in 86.8 %). It is named in the world family for
+that reason, which leaves the instrument share untouched; the finer split by whether
+measurement ever corroborated the statement needs an input the rules do not hold.
+
 Standard library only.
 """
 
@@ -50,6 +58,7 @@ PRIMARY_CLASSES: Final[tuple[str, ...]] = (
     "world:entry_curation",
     "instrument:orthology_pipeline",
     "instrument:phylogenetic_release",
+    "world:withdrawn_inference",
     "world:new_assertion",
     "world:negation",
     "world:retraction",
@@ -254,10 +263,19 @@ def _phylogenetic(x: EventInputs) -> Match | None:
 
 
 def _curated(x: EventInputs) -> Match | None:
-    if x.group == "curated" and x.event == "gain":
+    if x.group != "curated":
+        return None
+    if x.event == "gain":
         if x.support is not None and x.support.source_gained:
             return Match("world:propagated")
         return Match("world:new_assertion")
+    # The symmetric loss. A curated gain is a world event here, so a curated retraction
+    # having had no class was an omission in the table rather than a position: it is a
+    # statement being taken back, by a curator, on this protein. ``merges_known`` is
+    # required because rule 14 comes later and a loss whose merges are unknown may be the
+    # merge rather than the withdrawal, which stays ``unresolved``.
+    if x.event == "loss" and x.cause == "retraction" and x.merges_known:
+        return Match("world:withdrawn_inference")
     return None
 
 
@@ -337,7 +355,12 @@ RULES: Final[tuple[RuleRow, ...]] = (
         ("world:propagated", "instrument:phylogenetic_release"),
         _phylogenetic,
     ),
-    RuleRow(12, "curated_inference", ("world:propagated", "world:new_assertion"), _curated),
+    RuleRow(
+        12,
+        "curated_inference",
+        ("world:propagated", "world:new_assertion", "world:withdrawn_inference"),
+        _curated,
+    ),
     RuleRow(
         13,
         "truth",
