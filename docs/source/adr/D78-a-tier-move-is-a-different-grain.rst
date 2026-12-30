@@ -4,10 +4,10 @@ A tier move is a different grain, named rather than left unattributed
 Status
 ------
 
-Proposed. 2026-12-30. The author approved ADR-D77 and asked, in the same breath, that the
-failure review list be attacked before any heavy computation is launched. This record is
-what attacking it found; it waits for his word on the class, because the store is rebuilt
-once and this vocabulary has to be in that build rather than in a second one.
+Accepted. 2026-12-30, by the author's word on the class, given after the pre-flight below
+was reported to him. He had approved ADR-D77 and asked, in the same breath, that the
+failure review list be attacked before any heavy computation was launched; this record is
+what attacking it found, and both vocabularies go into one build rather than two.
 
 Context
 -------
