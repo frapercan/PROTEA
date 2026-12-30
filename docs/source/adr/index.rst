@@ -775,3 +775,4 @@ Process records of a closed phase
    D76-the-router-reads-the-members-per-row
    D77-a-withdrawn-curated-inference-is-a-world-event
    D78-a-tier-move-is-a-different-grain
+   D79-an-absence-of-data-is-a-statement

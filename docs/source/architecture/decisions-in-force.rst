@@ -130,6 +130,12 @@ Data model and corpus
   what moved the tier is a gain or a loss on the channel whose tier moved,
   attributed on its own row (:doc:`ADR-D78
   </adr/D78-a-tier-move-is-a-different-grain>`).
+- The channel that reports an absence of biological data had no rule of its own, so
+  rule 13 now reads it beside the channel that records a measurement and gives
+  ``world:no_data_declared`` and ``world:no_data_withdrawn``: every ND statement
+  sits on an aspect root, and withdrawing one usually leaves the root held by
+  another channel, so the class names the row and not the knowledge (:doc:`ADR-D79
+  </adr/D79-an-absence-of-data-is-a-statement>`).
 
 Representations
 ---------------

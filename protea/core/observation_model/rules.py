@@ -42,6 +42,18 @@ the built store, 99.97 % of tier moves have one and 99.95 % have one that the ru
 explain. Rule 1 therefore gives them ``statement:tier_move``, a class that names the grain
 rather than a cause, because the cause is on another row and this row is not a verdict.
 
+**An absence of data is a statement, and its channel had no rule.** Every other channel has
+a rule of its own; ``no_data`` was the one that never did, which is why 100 % of its gains
+and losses fell to rule 15 and made up 90.3 % of what the failure review list held on the
+reading population after ADR-D77 and ADR-D78. The values were already there: ``origin`` is
+``new_assertion`` on 100 % of those gains and ``cause`` is ``retraction`` on 100 % of those
+losses, and only the channel gate of rule 13 kept the rule from reaching them. Rule 13 now
+reads both channels that speak about measurement, the one that records one and the one that
+records that there is none, and gives ``world:no_data_declared`` and
+``world:no_data_withdrawn``. The family is ``world`` and not ``statement`` because these
+rows are per channel like any gain or loss: ``statement`` is for a row at a different grain,
+which is the distinction ADR-D78 exists to hold.
+
 Standard library only.
 """
 
@@ -73,6 +85,8 @@ PRIMARY_CLASSES: Final[tuple[str, ...]] = (
     "world:new_assertion",
     "world:negation",
     "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
     "unresolved",
     "unattributed",
 )
@@ -337,6 +351,44 @@ def _truth(x: EventInputs) -> Match | None:
     return None
 
 
+def _no_data(x: EventInputs) -> Match | None:
+    """The curation record stating that an aspect has no biological data to record.
+
+    ``ND`` is the one evidence code that reports an absence, and every ND statement sits on
+    an aspect root: measured over twenty steps of the built store in three density bands,
+    2,520 of 2,520 do, and not one sits on any other term. The root is held by several
+    channels at once, so withdrawing ND rarely changes whether the protein has that root:
+    in 67.5 % of ND events, weighted over the 76.4 % of ND pairs those steps hold, the root
+    is held by a prediction alone at the end that matters, which contradicts nothing, since
+    a prediction is not biological data. ND added beside a measurement, the one direction
+    GO's own rule forbids, is 1 case in 2,520.
+
+    The class therefore names what the row IS, a curator's statement about data
+    availability appearing or disappearing, and claims nothing about the knowledge: in
+    18.1 % of these events the root's presence does change, and no rule can tell which,
+    because :class:`EventInputs` never holds what the other channels of the pair hold.
+    """
+    if x.group != "no_data":
+        return None
+    if x.event == "gain" and x.origin == "new_assertion":
+        return Match("world:no_data_declared")
+    if x.event == "loss" and x.cause == "retraction":
+        return Match("world:no_data_withdrawn")
+    return None
+
+
+def _measurement_or_its_absence(x: EventInputs) -> Match | None:
+    """What the curation record says about measurement: that there is one, or that there
+    is none.
+
+    One rule for the two channels that speak about measurement itself, rather than a
+    sixteenth rule, so ``otherwise`` keeps the number 15 that every reading of the review
+    list so far cites. The two are disjoint by channel and neither can answer for the
+    other.
+    """
+    return _truth(x) or _no_data(x)
+
+
 def _missing_input(x: EventInputs) -> Match | None:
     if x.event == "loss" and not x.merges_known:
         return Match("unresolved")
@@ -402,9 +454,16 @@ RULES: Final[tuple[RuleRow, ...]] = (
     ),
     RuleRow(
         13,
-        "truth",
-        ("world:new_assertion", "world:negation", "world:retraction", "world:sequence_change"),
-        _truth,
+        "measurement_or_its_absence",
+        (
+            "world:new_assertion",
+            "world:negation",
+            "world:retraction",
+            "world:sequence_change",
+            "world:no_data_declared",
+            "world:no_data_withdrawn",
+        ),
+        _measurement_or_its_absence,
     ),
     RuleRow(14, "missing_input", ("unresolved",), _missing_input),
     RuleRow(15, "otherwise", ("unattributed",), _otherwise),
