@@ -4,9 +4,10 @@ ontology history store.
 The job refuses what it cannot read before it starts, names a missing input, and on the
 scenario's stores builds the observation store (the own axis counted, the processes sized
 from a probe) and closes with its success line; the store is the one the platform's loader
-of observation stores verifies, and no staged file is left behind, nor after a build that
-fails. The platform reading opens a ``file://`` ontology history store where it is and
-refuses an ``s3://`` prefix that is not a store of the presence store's mark.
+of observation stores verifies, and a complete build leaves no staged file behind, while a
+build that fails keeps what it wrote under a name that says so and the next build of the
+mark reports it. The platform reading opens a ``file://`` ontology history store where it is
+and refuses an ``s3://`` prefix that is not a store of the presence store's mark.
 """
 
 from __future__ import annotations
@@ -18,7 +19,13 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 
-from protea.core.observation_model.files import CONTENT_FILES, StoreWriter, verify_store
+from protea.core.observation_model.files import (
+    CONTENT_FILES,
+    FAILED_PREFIX,
+    MANIFEST,
+    StoreWriter,
+    verify_store,
+)
 from protea.core.operations import _declared_store as declared
 from protea.core.operations import attribute_knowledge_transitions as operation
 from protea.core.operations.load_knowledge_presence import KnowledgePresenceRefused
@@ -91,12 +98,22 @@ def test_the_job_builds_the_store_of_the_scenario(processes: str, tmp_path: Path
     assert [p.name for p in (tmp_path / "out" / "194").iterdir()] == [folder.name]
 
 
-def test_a_build_that_fails_leaves_no_staged_file(tmp_path: Path) -> None:
+def test_a_build_that_fails_keeps_what_it_wrote_and_the_next_one_says_so(tmp_path: Path) -> None:
     writer = StoreWriter(tmp_path, 194)
     writer.add({name: [] for name in CONTENT_FILES})
-    assert writer.staging.is_dir()
-    writer.abandon()
-    assert list((tmp_path / "194").iterdir()) == []
+    staging = writer.staging
+    assert staging.is_dir() and writer.unfinished_before == []
+    kept = writer.abandon()
+    # The staged folder is kept under a name no store can carry and no reader can take for
+    # one: a store folder is named by the sha256 of a manifest, and this folder has none.
+    assert not staging.exists() and kept.is_dir()
+    assert [p.name for p in (tmp_path / "194").iterdir()] == [kept.name]
+    assert kept.name.startswith(FAILED_PREFIX) and not (kept / MANIFEST).exists()
+    # Closing the writers is what writes each footer, so every file is readable parquet.
+    for name in CONTENT_FILES:
+        assert pq.ParquetFile(kept / name).metadata.num_rows == 0
+    # Nothing removes it, so the next build of the mark is the one that reports it.
+    assert StoreWriter(tmp_path, 194).unfinished_before == [str(kept)]
 
 
 def test_the_job_names_a_refused_axis(tmp_path: Path) -> None:
