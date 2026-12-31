@@ -13,6 +13,10 @@
 ``attribution_counts.parquet``
     per frame, population, step and stratum, the primary class, flags and matching-rule
     bitmasks, with proteins and pairs (:mod:`.tally`);
+``attribution_joint_counts.parquet``
+    per frame, population, step, aspect and direction, each transition counted once with
+    the committee its channels formed, so a share can be read without counting a
+    transition once per channel (:mod:`.tally`);
 ``graph_only_cause_counts.parquet``
     the graph-only gains each ontology event made on the own-axis steps;
 ``manifest.json``
@@ -21,8 +25,10 @@
     effect, the seam report, the named blocks and the published lag, every file with its
     sha256, the builder files, the code revision and the job.
 
-Per-transition classes are computed on the fly by the reader, like events, and only
-materialised inside exports (the world-model consumers, landing L7). Every content file is
+Per-transition *classes* are computed on the fly by the reader, like events, and only
+materialised inside exports (the world-model consumers, landing L7); the joint counts hold
+no class and no identity, only how many transitions drew each committee, which is an
+aggregate of the same kind as the attribution counts beside them. Every content file is
 written by one writer (:class:`StoreWriter`: zstd, each instance's rows appended in a
 declared order as soon as the instance is observed, so no instance's rows wait in memory
 for the next), so a store built twice from the same inputs holds byte-identical files. The
@@ -50,7 +56,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from protea.core.observation_model.seams import SEAM_SCHEMA
-from protea.core.observation_model.tally import CAUSE_COUNTS_SCHEMA, COUNTS_SCHEMA
+from protea.core.observation_model.tally import (
+    CAUSE_COUNTS_SCHEMA,
+    COUNTS_SCHEMA,
+    JOINT_SCHEMA,
+)
 
 #: Where the observation stores live, ``<PREFIX>/<mark>/<manifest sha256>/``; also the
 #: store kind its manifest names.
@@ -105,6 +115,7 @@ SCHEMAS: Final[dict[str, pa.Schema]] = {
     "step_instrument_state.parquet": STATE_SCHEMA,
     "seam_checks.parquet": SEAM_SCHEMA,
     "attribution_counts.parquet": COUNTS_SCHEMA,
+    "attribution_joint_counts.parquet": JOINT_SCHEMA,
     "graph_only_cause_counts.parquet": CAUSE_COUNTS_SCHEMA,
 }
 CONTENT_FILES: Final[tuple[str, ...]] = tuple(SCHEMAS)
