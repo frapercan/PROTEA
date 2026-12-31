@@ -32,8 +32,10 @@ aggregate of the same kind as the attribution counts beside them. Every content 
 written by one writer (:class:`StoreWriter`: zstd, each instance's rows appended in a
 declared order as soon as the instance is observed, so no instance's rows wait in memory
 for the next), so a store built twice from the same inputs holds byte-identical files. The
-writer stages its files in a folder of its own process (``.writing-<pid>``), removed when
-the build fails, so two builds of one mark never write over each other.
+writer stages its files in a folder of its own process (``.writing-<pid>``), kept as
+``.failed-<when>-<pid>`` when the build does not finish, so two builds of one mark never
+write over each other and a failure in the tenth hour does not throw away the nine before
+it.
 
 The manifest names the store's kind (``store``: ``observation``) and the two stores it read
 by their manifest sha256 (``knowledge_presence`` and ``ontology_history``), as the platform's
@@ -48,7 +50,8 @@ import hashlib
 import json
 import os
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
@@ -69,6 +72,14 @@ PREFIX: Final[str] = "observation"
 ROW_GROUP_ROWS: Final[int] = 1_000_000
 MANIFEST: Final[str] = "manifest.json"
 FORMAT: Final[int] = 1
+#: Where a build stages its content files while it runs, one folder per process.
+STAGING_PREFIX: Final[str] = ".writing-"
+#: What a staging folder is renamed to when its build does not finish: it holds the row
+#: groups of the instances that were observed and no manifest, so it is not a store, nothing
+#: can read it as one, and its name says so. The leading dot keeps both out of a shell glob
+#: of the mark's stores, and no store folder can collide with either, a store folder being
+#: named by the sha256 of its manifest.
+FAILED_PREFIX: Final[str] = ".failed-"
 #: The cluster entry point and its job, whose files the manifest records (invariant 28).
 BUILDER_ENTRY_POINT: Final[str] = "protea.core.observation_model.build"
 BUILDER_JOB: Final[str] = "deploy/cluster/observation_model.sh"
@@ -155,12 +166,24 @@ class StoreWriter:
 
     The files are staged under ``out_root/<mark>/.writing-<pid>/``; :meth:`finish` renames
     the folder to the manifest's sha256 (or drops it when that store already exists), and
-    :meth:`abandon` removes it.
+    :meth:`abandon` keeps it under a name that says the build did not finish.
+    ``unfinished_before`` names every folder of this mark that an unfinished build left: one
+    that failed and kept its rows (``.failed-``), one killed outright, whose files hold no
+    footer and cannot be read (``.writing-``), or a build of the same mark still running. It is
+    read BEFORE the staging folder of this very process is removed, so it names that folder
+    too: a pid comes round again, and the rows of the build that left it are the ones nothing
+    else will ever report. The build reports the listing in its opening line so that nothing
+    accumulates unseen.
     """
 
     def __init__(self, out_root: Path, mark: int) -> None:
         self.root, self.mark = out_root / str(mark), mark
-        self.staging = self.root / f".writing-{os.getpid()}"
+        self.staging = self.root / f"{STAGING_PREFIX}{os.getpid()}"
+        self.unfinished_before = sorted(
+            str(path)
+            for prefix in (FAILED_PREFIX, STAGING_PREFIX)
+            for path in self.root.glob(f"{prefix}*")
+        )
         if self.staging.exists():
             shutil.rmtree(self.staging)
         self.staging.mkdir(parents=True)
@@ -203,10 +226,48 @@ class StoreWriter:
         self.staging.rename(folder)
         return folder
 
-    def abandon(self) -> None:
-        """The staged files removed: the build did not end with a store."""
+    def abandon(self, say_where: Callable[[Path], None] | None = None) -> Path:
+        """What was written kept, under a name that says the build did not finish; that folder.
+
+        A build that fails in its tenth hour has already written the row groups of every
+        instance that was observed, so the folder is renamed rather than removed, and nothing
+        here removes it: the build tells its path, the next build of the mark reports it, and
+        a person decides. The whole of a four-instance store's content files is three and a
+        half megabytes, so what is kept is bounded by how many builds a person starts and
+        loses. No reader can take it for a store, and not because it holds no manifest, which
+        it does hold when :meth:`finish` wrote one and then failed: a store folder is named by
+        the sha256 of its manifest and this one is named by the time it was lost, so
+        :func:`verify_store` refuses it on the name it carries, and the leading dot keeps it
+        out of a glob of the mark's stores.
+
+        The rename comes BEFORE the close, measured: with every writer still open, renaming
+        the folder and then closing writes each file's footer into the renamed folder and
+        every file reads back. A rename allocates nothing, so the folder is marked as failed
+        even when the failure is a full disk and no byte can be written, and an open writer
+        follows its file descriptor rather than its path. The close is what writes the
+        footers, and a parquet file without its footer cannot be read at all, so the close is
+        what makes the kept row groups usable: a build killed outright (a SIGKILL, a reboot)
+        never runs this and leaves its ``.writing-`` folder with no footer in any file.
+        ``say_where`` is told the folder between the two, so a caller's log carries the path
+        before the step a full disk kills: the operator needs the path more than the footers,
+        and a close that raises must not take the only line that says where the rows are with
+        it.
+
+        The name carries the time the folder was abandoned, read from the clock here, and the
+        process that abandoned it: one mark's kept folders then sort by when they were lost
+        and two of them can never collide, so nothing on this path ever has to remove a
+        folder to make room for another, and each ties to the log of the run that wrote it.
+        The time is in the basic form, the only one a folder name can hold, and in UTC for
+        the same reason the log's stamps are.
+        """
+        when = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        failed = self.root / f"{FAILED_PREFIX}{when}-{os.getpid()}"
+        self.staging.rename(failed)
+        self.staging = failed
+        if say_where is not None:
+            say_where(failed)
         self._close()
-        shutil.rmtree(self.staging, ignore_errors=True)
+        return failed
 
 
 def write_store(
@@ -240,12 +301,14 @@ __all__ = [
     "BUILDER_ENTRY_POINT",
     "BUILDER_JOB",
     "CONTENT_FILES",
+    "FAILED_PREFIX",
     "FORMAT",
     "INSTRUMENT_SCHEMA",
     "MANIFEST",
     "PREFIX",
     "ROW_GROUP_ROWS",
     "SCHEMAS",
+    "STAGING_PREFIX",
     "STATE_SCHEMA",
     "ObservationStoreUnverified",
     "StoreWriter",
