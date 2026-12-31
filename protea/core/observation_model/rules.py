@@ -354,19 +354,36 @@ def _truth(x: EventInputs) -> Match | None:
 def _no_data(x: EventInputs) -> Match | None:
     """The curation record stating that an aspect has no biological data to record.
 
-    ``ND`` is the one evidence code that reports an absence, and every ND statement sits on
-    an aspect root: measured over twenty steps of the built store in three density bands,
-    2,520 of 2,520 do, and not one sits on any other term. The root is held by several
-    channels at once, so withdrawing ND rarely changes whether the protein has that root:
-    in 67.5 % of ND events, weighted over the 76.4 % of ND pairs those steps hold, the root
-    is held by a prediction alone at the end that matters, which contradicts nothing, since
-    a prediction is not biological data. ND added beside a measurement, the one direction
-    GO's own rule forbids, is 1 case in 2,520.
+    ``ND`` is the one evidence code that reports an absence, and it sits on an aspect root
+    because GO puts it there, not because this model assumes it: GORULE:0000011 is
+    implemented as a hard filter, so the root is where a release carries ND even though
+    submitted data still violates the rule. Measured over thirty steps of the built store,
+    ten in each of three density bands, every ND event is on a root in each population taken
+    on its own, 1,508 of 1,508 on the training population and 1,012 of 1,012 on the reading
+    one; the two are not nested and are never summed. A census of the whole series, at the
+    key grain rather than the event grain, puts 96,263 of 96,269 ND keys on a root, with no
+    exception at all over releases 157 to 211, and ADR-D79 names the six and the release
+    after which they stop.
+
+    The root is held by several channels at once, so withdrawing ND usually leaves the
+    protein holding that root: in all six band-by-population cells the root stays held by
+    another channel after at least 81.6 % of ND losses. Where the root is held by a
+    prediction alone at the end that matters, nothing is contradicted, since a prediction is
+    not biological data; that is 67.5 % of the reading population's probed events, weighted
+    by the three bands' four-cut shares. Those steps are the accession-ordered first 30, 40
+    and 60 of the 373 slices, so each band is a prefix and not a sample, and the 1,012 events
+    read are about 4 % of the ND pairs those steps hold at cut 211. ND arriving where a
+    measurement already holds the root is 1 of the 1,012 ND events on the reading population
+    and 5 of the 1,508 on the training one. The rule ADR-D79 reads
+    on that pairing, GORULE:0000054, is of status approved with no implementation and no row
+    in the current release's rule-violation report: report is what that rule's type field
+    says it is, not an activity anything performs, and the rule forbids nothing.
 
     The class therefore names what the row IS, a curator's statement about data
     availability appearing or disappearing, and claims nothing about the knowledge: in
-    18.1 % of these events the root's presence does change, and no rule can tell which,
-    because :class:`EventInputs` never holds what the other channels of the pair hold.
+    18.1 % of these events on the reading population the root's presence does change, and no
+    rule can tell which, because :class:`EventInputs` never holds what the other channels of
+    the pair hold.
     """
     if x.group != "no_data":
         return None
