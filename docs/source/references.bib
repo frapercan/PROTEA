@@ -1,8 +1,11 @@
 % ============================================================================
-%  PROTEA — thesis bibliography
+%  PROTEA thesis bibliography
 %  Entries are grouped by topic and cited throughout the RST sources via the
-%  :cite: role (sphinxcontrib-bibtex).  Keys are stable identifiers — do not
+%  :cite: role (sphinxcontrib-bibtex).  Keys are stable identifiers: do not
 %  rename without updating the corresponding :cite: calls.
+%  An entry belongs here only if a chapter cites it.  The references page
+%  renders the entries that carry a citation, so an entry nothing cites is
+%  dead weight rather than a published claim.
 % ============================================================================
 
 % ---------------------------------------------------------------------------
@@ -270,4 +273,876 @@
   pages        = {1635--1638},
   year         = {2016},
   doi          = {10.1093/molbev/msw046}
+}
+
+% ---------------------------------------------------------------------------
+%  The no-data evidence code and the aspect roots
+% ---------------------------------------------------------------------------
+
+@misc{goref15,
+  author       = {{Gene Ontology Consortium}},
+  title        = {Use of the {ND} evidence code for {Gene Ontology} ({GO})
+                  terms ({GO\_REF:0000015})},
+  year         = {2002},
+  howpublished = {{Gene Ontology} Consortium reference collection},
+  url          = {https://geneontology.org/GO_REF/0000015},
+  note         = {The record states that a direct annotation to a root term
+                  records that curators found no data supporting a more
+                  specific term, as of the date of the annotation; retrieved
+                  2026-12-31}
+}
+
+@misc{gowikind,
+  author       = {{Gene Ontology Consortium}},
+  title        = {No biological {D}ata available ({ND}) evidence code},
+  year         = {2018},
+  howpublished = {{GO} Wiki, last reviewed 12 April 2018, read in an archived
+                  snapshot},
+  url          = {https://web.archive.org/web/20240912082702/https://wiki.geneontology.org/No_biological_Data_available_(ND)_evidence_code},
+  note         = {Calls {ND} a code that indicates curation status rather than
+                  a method, and prescribes an {ND} annotation at the aspect
+                  root beside a {NOT}-qualified annotation in the same aspect;
+                  retrieved 2026-12-31}
+}
+
+@misc{gobasicobo,
+  author       = {{Gene Ontology Consortium}},
+  title        = {{go-basic.obo}, the stanzas for {GO:0003674}, {GO:0005575}
+                  and {GO:0008150}},
+  year         = {2026},
+  howpublished = {Current release, data version releases/2026-07-26},
+  url          = {https://current.geneontology.org/ontology/go-basic.obo},
+  note         = {Each root stanza carries a comment field stating the {ND}
+                  semantics, and alternate identifiers that must be resolved
+                  before a term is recognised as a root; retrieved 2026-12-31}
+}
+
+@misc{gofaq,
+  author       = {{Gene Ontology Consortium}},
+  title        = {Gene Ontology frequently asked questions},
+  year         = {2026},
+  howpublished = {{Gene Ontology} Consortium documentation},
+  url          = {https://geneontology.org/docs/faq/},
+  note         = {Living document; names annotation-status root terms, the
+                  one-year removal of electronic annotations, the reference
+                  proteome restriction and the 2026-06-19 file reorganisation;
+                  retrieved 2026-12-31}
+}
+
+@misc{goevidencecodes,
+  author       = {{Gene Ontology Consortium}},
+  title        = {Guide to {GO} evidence codes},
+  year         = {2026},
+  howpublished = {{Gene Ontology} Consortium documentation},
+  url          = {https://geneontology.org/docs/guide-go-evidence-codes/},
+  note         = {Living document; the six categories of evidence code, with
+                  {ND} given as a bare name that defers to the wiki for its
+                  definition; retrieved 2026-12-31}
+}
+
+@misc{allianceroots2024,
+  author       = {{Alliance of Genome Resources}},
+  title        = {Special {GO} terms: root node annotations},
+  year         = {2024},
+  howpublished = {Community forum post, 3 February 2024},
+  url          = {https://community.alliancegenome.org/t/special-go-terms-root-node-annotations/7479},
+  note         = {Community forum post, not peer reviewed and not formal
+                  consortium documentation; states that some curation groups
+                  retain a root annotation beside electronic or sequence-based
+                  ones; retrieved 2026-12-31}
+}
+
+% ---------------------------------------------------------------------------
+%  Annotation quality-control rules, as written and as implemented
+% ---------------------------------------------------------------------------
+
+@misc{gorule11,
+  author       = {{Gene Ontology Consortium}},
+  title        = {{GORULE:0000011}: {ND} evidence code should be to root nodes
+                  only, and no terms other than root nodes can have the
+                  evidence code {ND}},
+  year         = {2026},
+  howpublished = {Annotation quality-control rules, go-site repository},
+  url          = {https://github.com/geneontology/go-site/blob/master/metadata/rules/gorule-0000011.md},
+  note         = {Type filter, fail mode hard, status implemented; retrieved
+                  2026-12-31}
+}
+
+@misc{gorule54,
+  author       = {{Gene Ontology Consortium}},
+  title        = {{GORULE:0000054}: genes annotated with {ND} should have no
+                  other annotations for that aspect},
+  year         = {2026},
+  howpublished = {Annotation quality-control rules, go-site repository},
+  url          = {https://github.com/geneontology/go-site/blob/master/metadata/rules/gorule-0000054.md},
+  note         = {Type report, fail mode soft, status approved, with no
+                  implementation recorded and no restatement of the
+                  restriction in the rule body; retrieved 2026-12-31}
+}
+
+@misc{gorule48,
+  author       = {{Gene Ontology Consortium}},
+  title        = {{GORULE:0000048}: gene products having {ND} annotations and
+                  other annotations in the same aspect should be reviewed},
+  year         = {2026},
+  howpublished = {Annotation quality-control rules, go-site repository},
+  url          = {https://github.com/geneontology/go-site/blob/master/metadata/rules/gorule-0000048.md},
+  note         = {Status deprecated, redundant with {GORULE:0000054}, scoped
+                  to manual annotations, and framed as something to review
+                  rather than a violation; retrieved 2026-12-31}
+}
+
+@misc{ontobioqc,
+  author       = {{ontobio maintainers}},
+  title        = {{GoRule11} in {ontobio/io/qc.py}, the reference
+                  implementation named by {GORULE:0000011}},
+  year         = {2026},
+  howpublished = {{ontobio} source code},
+  url          = {https://github.com/biolink/ontobio/blob/master/ontobio/io/qc.py},
+  note         = {The check is an exact biconditional over the three root
+                  terms and fails hard with no exemption; the file carries no
+                  implementation of {GORULE:0000054} or {GORULE:0000048};
+                  retrieved 2026-12-31}
+}
+
+@misc{gorulereport,
+  author       = {{Gene Ontology Consortium}},
+  title        = {{GO} rule violations by group dataset, current release},
+  year         = {2026},
+  howpublished = {Release report, generated 2026-05-19},
+  url          = {https://current.geneontology.org/reports/gorule-report.html},
+  note         = {Live {GORULE:0000011} violations in seven submitted
+                  datasets, and no row for {GORULE:0000054} or
+                  {GORULE:0000048} anywhere in the report; retrieved
+                  2026-12-31}
+}
+
+@misc{pamgoreport2018,
+  author       = {{Gene Ontology Consortium}},
+  title        = {Annotation quality-control report for {pamgo\_mgrisea},
+                  release 2018-11-15},
+  year         = {2018},
+  howpublished = {Archived release report},
+  url          = {https://release.geneontology.org/2018-11-15/reports/pamgo_mgrisea-report.html},
+  note         = {60 errors of aspect-root terms carrying {ISS}, and 24,315
+                  warnings that an {ND} annotation at a root cites a reference
+                  the checker does not accept; retrieved 2026-12-31}
+}
+
+% ---------------------------------------------------------------------------
+%  Evidence codes, and the ordering between them
+% ---------------------------------------------------------------------------
+
+@incollection{gaudetprimer2017,
+  author       = {Gaudet, Pascale and {\v S}kunca, Nives and Hu, James C. and
+                  Dessimoz, Christophe},
+  title        = {Primer on the {Gene Ontology}},
+  booktitle    = {The {Gene Ontology} Handbook},
+  editor       = {Dessimoz, Christophe and {\v S}kunca, Nives},
+  series       = {Methods in Molecular Biology},
+  volume       = {1446},
+  pages        = {25--37},
+  publisher    = {Springer},
+  year         = {2017},
+  doi          = {10.1007/978-1-4939-3743-1_3}
+}
+
+@incollection{gaudetpitfalls2017,
+  author       = {Gaudet, Pascale and Dessimoz, Christophe},
+  title        = {{Gene Ontology}: Pitfalls, Biases, and Remedies},
+  booktitle    = {The {Gene Ontology} Handbook},
+  editor       = {Dessimoz, Christophe and {\v S}kunca, Nives},
+  series       = {Methods in Molecular Biology},
+  volume       = {1446},
+  pages        = {189--205},
+  publisher    = {Springer},
+  year         = {2017},
+  doi          = {10.1007/978-1-4939-3743-1_14}
+}
+
+@article{gaudet2011paint,
+  author       = {Gaudet, Pascale and Livstone, Michael S. and Lewis, Suzanna
+                  E. and Thomas, Paul D.},
+  title        = {Phylogenetic-based propagation of functional annotations
+                  within the {Gene Ontology} consortium},
+  journal      = {Briefings in Bioinformatics},
+  volume       = {12},
+  number       = {5},
+  pages        = {449--462},
+  year         = {2011},
+  doi          = {10.1093/bib/bbr042}
+}
+
+@article{skunca2012,
+  author       = {{\v S}kunca, Nives and Altenhoff, Adrian M. and Dessimoz,
+                  Christophe},
+  title        = {Quality of computationally inferred gene ontology
+                  annotations},
+  journal      = {PLoS Computational Biology},
+  volume       = {8},
+  number       = {5},
+  pages        = {e1002533},
+  year         = {2012},
+  doi          = {10.1371/journal.pcbi.1002533}
+}
+
+@article{schnoes2009,
+  author       = {Schnoes, Alexandra M. and Brown, Shoshana D. and Dodevski,
+                  Igor and Babbitt, Patricia C.},
+  title        = {Annotation error in public databases: misannotation of
+                  molecular function in enzyme superfamilies},
+  journal      = {PLoS Computational Biology},
+  volume       = {5},
+  number       = {12},
+  pages        = {e1000605},
+  year         = {2009},
+  doi          = {10.1371/journal.pcbi.1000605}
+}
+
+% ---------------------------------------------------------------------------
+%  Change between releases of the ontology and of the record
+% ---------------------------------------------------------------------------
+
+@article{huntley2014,
+  author       = {Huntley, Rachael P. and Sawford, Tony and Martin, Maria J.
+                  and O'Donovan, Claire},
+  title        = {Understanding how and why the {Gene Ontology} and its
+                  annotations evolve: the {GO} within {UniProt}},
+  journal      = {GigaScience},
+  volume       = {3},
+  number       = {1},
+  pages        = {4},
+  year         = {2014},
+  doi          = {10.1186/2047-217X-3-4}
+}
+
+@article{sangradorvegas2016,
+  author       = {Sangrador-Vegas, Amaia and Mitchell, Alex L. and Chang,
+                  Hsin-Yu and Yong, Siew-Yit and Finn, Robert D.},
+  title        = {{GO} annotation in {InterPro}: why stability does not
+                  indicate accuracy in a sea of changing annotations},
+  journal      = {Database},
+  volume       = {2016},
+  pages        = {baw027},
+  year         = {2016},
+  doi          = {10.1093/database/baw027}
+}
+
+@article{leonelli2011,
+  author       = {Leonelli, Sabina and Diehl, Alexander D. and Christie, Karen
+                  R. and Harris, Midori A. and Lomax, Jane},
+  title        = {How the gene ontology evolves},
+  journal      = {BMC Bioinformatics},
+  volume       = {12},
+  pages        = {325},
+  year         = {2011},
+  doi          = {10.1186/1471-2105-12-325}
+}
+
+@article{contodiff2013,
+  author       = {Hartung, M. and Gro{\ss}, A. and Rahm, E.},
+  title        = {{COnto-Diff}: generation of complex evolution mappings for
+                  life science ontologies},
+  journal      = {Journal of Biomedical Informatics},
+  volume       = {46},
+  number       = {1},
+  pages        = {15--32},
+  year         = {2013},
+  doi          = {10.1016/j.jbi.2012.04.009}
+}
+
+@article{onex2009,
+  author       = {Hartung, M. and Kirsten, T. and Gro{\ss}, A. and Rahm, E.},
+  title        = {{OnEX}: exploring changes in life science ontologies},
+  journal      = {BMC Bioinformatics},
+  volume       = {10},
+  pages        = {250},
+  year         = {2009},
+  doi          = {10.1186/1471-2105-10-250}
+}
+
+@article{jacobson2018,
+  author       = {Jacobson, Matthew and Sedeno-Cortes, Adriana Estela and
+                  Pavlidis, Paul},
+  title        = {Monitoring changes in the {Gene Ontology} and their impact
+                  on genomic data analysis},
+  journal      = {GigaScience},
+  volume       = {7},
+  number       = {8},
+  pages        = {giy103},
+  year         = {2018},
+  doi          = {10.1093/gigascience/giy103}
+}
+
+@article{gillis2013,
+  author       = {Gillis, Jesse and Pavlidis, Paul},
+  title        = {Assessing identity, redundancy and confounds in {Gene
+                  Ontology} annotations over time},
+  journal      = {Bioinformatics},
+  volume       = {29},
+  number       = {4},
+  pages        = {476--482},
+  year         = {2013},
+  doi          = {10.1093/bioinformatics/bts727}
+}
+
+@article{goconsortium2026,
+  author       = {{Gene Ontology Consortium}},
+  title        = {The {Gene Ontology} knowledgebase in 2026},
+  journal      = {Nucleic Acids Research},
+  volume       = {54},
+  number       = {D1},
+  pages        = {D1779--D1792},
+  year         = {2026},
+  doi          = {10.1093/nar/gkaf1292},
+  note         = {A correction to this article is published at
+                  10.1093/nar/gkag678}
+}
+
+@article{goconsortium2026correction,
+  author       = {{Gene Ontology Consortium}},
+  title        = {Correction to {The Gene Ontology} knowledgebase in 2026},
+  journal      = {Nucleic Acids Research},
+  year         = {2026},
+  doi          = {10.1093/nar/gkag678},
+  note         = {Published correction to 10.1093/nar/gkaf1292, recorded in
+                  that article's own publisher record. Cited beside the article
+                  it corrects; its text was not read for this chapter, and the
+                  byline given here is the corrected article's}
+}
+
+@article{goconsortium2023,
+  author       = {{Gene Ontology Consortium}},
+  title        = {The {Gene Ontology} knowledgebase in 2023},
+  journal      = {Genetics},
+  volume       = {224},
+  number       = {1},
+  pages        = {iyad031},
+  year         = {2023},
+  doi          = {10.1093/genetics/iyad031}
+}
+
+@inproceedings{chen2024,
+  author       = {Chen, Y. and Takes, F. W. and Verbeek, F. J. and
+                  Wolstencroft, K. J.},
+  title        = {Exploring the evolution of the {Gene Ontology} and its
+                  impact on enrichment analysis},
+  booktitle    = {Proceedings of the 15th International Conference on
+                  Biological and Biomedical Ontology},
+  series       = {{CEUR} Workshop Proceedings},
+  volume       = {3939},
+  year         = {2024},
+  url          = {https://ceur-ws.org/Vol-3939/paper2.pdf},
+  note         = {Workshop paper, paper 2 of volume 3939}
+}
+
+@article{pitarch2026,
+  author       = {Pitarch, Borja and Pazos, Florencio and Chagoyen, Monica},
+  title        = {Two decades of {Gene Ontology} evolution from expansion to
+                  consolidation},
+  journal      = {Scientific Reports},
+  year         = {2026},
+  doi          = {10.1038/s41598-026-74506-3},
+  note         = {Published 9 October 2026}
+}
+
+@article{phan2025,
+  author       = {Phan, An and Joshi, Parnal and Kadelka, Claus and Friedberg,
+                  Iddo},
+  title        = {A longitudinal analysis of function annotations of the human
+                  proteome reveals consistently high biases},
+  journal      = {Database},
+  volume       = {2025},
+  pages        = {baaf036},
+  year         = {2025},
+  doi          = {10.1093/database/baaf036}
+}
+
+@article{valverde2025,
+  author       = {Valverde, Sergi and Vidiella, Blai and Martinez-Redondo,
+                  Gemma I. and Duran-Nebreda, Salva and Fernandez, Rosa and
+                  Bombarely, Aureliano and Rojas, Ana M. and Bentley, R.
+                  Alexander},
+  title        = {Structural changes in {Gene Ontology} reveal modular and
+                  complex representations of biological function},
+  journal      = {Molecular Biology and Evolution},
+  volume       = {42},
+  number       = {6},
+  pages        = {msaf148},
+  year         = {2025},
+  doi          = {10.1093/molbev/msaf148}
+}
+
+@article{tomczak2018,
+  author       = {Tomczak, Aurelie and Mortensen, Jonathan M. and Winnenburg,
+                  Rainer and Liu, Charles and Alessi, Dominique T. and Swamy,
+                  Varsha and Vallania, Francesco and Lofgren, Shane and
+                  Haynes, Winston and Shah, Nigam H. and Musen, Mark A. and
+                  Khatri, Purvesh},
+  title        = {Interpretation of biological experiments changes with
+                  evolution of the {Gene Ontology} and its annotations},
+  journal      = {Scientific Reports},
+  volume       = {8},
+  pages        = {5115},
+  year         = {2018},
+  doi          = {10.1038/s41598-018-23395-2}
+}
+
+@article{gross2012,
+  author       = {Gro{\ss}, Anika and Hartung, Michael and Pr{\"u}fer, Kay and
+                  Kelso, Janet and Rahm, Erhard},
+  title        = {Impact of ontology evolution on functional analyses},
+  journal      = {Bioinformatics},
+  volume       = {28},
+  number       = {20},
+  pages        = {2671--2677},
+  year         = {2012},
+  doi          = {10.1093/bioinformatics/bts498}
+}
+
+@article{pernisch2021,
+  author       = {Pernisch, Romana and Dell'Aglio, Daniele and Bernstein,
+                  Abraham},
+  title        = {Beware of the hierarchy---an analysis of ontology evolution
+                  and the materialisation impact for biomedical ontologies},
+  journal      = {Journal of Web Semantics},
+  volume       = {70},
+  pages        = {100658},
+  year         = {2021},
+  doi          = {10.1016/j.websem.2021.100658}
+}
+
+% ---------------------------------------------------------------------------
+%  The apparatus: identifiers, proteome scope, taxon rules
+% ---------------------------------------------------------------------------
+
+@article{bursteinas2016,
+  author       = {Bursteinas, Borisas and Britto, Ramona and Bely, Benoit and
+                  Auchincloss, Andrea and Rivoire, Catherine and Redaschi,
+                  Nicole and O'Donovan, Claire and Martin, Maria Jesus},
+  title        = {Minimizing proteome redundancy in the {UniProt}
+                  Knowledgebase},
+  journal      = {Database},
+  volume       = {2016},
+  pages        = {baw139},
+  year         = {2016},
+  doi          = {10.1093/database/baw139}
+}
+
+@article{uniprot2025,
+  author       = {{UniProt Consortium}},
+  title        = {{UniProt}: the {Universal Protein Knowledgebase} in 2025},
+  journal      = {Nucleic Acids Research},
+  volume       = {53},
+  number       = {D1},
+  pages        = {D609--D617},
+  year         = {2025},
+  doi          = {10.1093/nar/gkae1010}
+}
+
+@article{deegan2010,
+  author       = {Deegan, Jennifer I. and Dimmer, Emily C. and Mungall,
+                  Christopher J.},
+  title        = {Formalization of taxon-based constraints to detect
+                  inconsistencies in annotation and ontology development},
+  journal      = {BMC Bioinformatics},
+  volume       = {11},
+  pages        = {530},
+  year         = {2010},
+  doi          = {10.1186/1471-2105-11-530}
+}
+
+@article{griss2011,
+  author       = {Griss, Johannes and Cote, Richard G. and Gerner, Christopher
+                  and Hermjakob, Henning and Vizcaino, Juan Antonio},
+  title        = {Published and perished? {T}he influence of the searched
+                  protein database on the long-term storage of proteomics data},
+  journal      = {Molecular and Cellular Proteomics},
+  volume       = {10},
+  number       = {9},
+  pages        = {M111.008490},
+  year         = {2011},
+  doi          = {10.1074/mcp.M111.008490}
+}
+
+@article{goudey2022,
+  author       = {Goudey, Benjamin and Geard, Nicholas and Verspoor, Karin and
+                  Zobel, Justin},
+  title        = {Propagation, detection and correction of errors using the
+                  sequence database network},
+  journal      = {Briefings in Bioinformatics},
+  volume       = {23},
+  number       = {6},
+  pages        = {bbac416},
+  year         = {2022},
+  doi          = {10.1093/bib/bbac416}
+}
+
+@misc{gocitationpolicy,
+  author       = {{Gene Ontology Consortium}},
+  title        = {{GO} citation policy and license},
+  howpublished = {{Gene Ontology} Consortium documentation},
+  url          = {https://geneontology.org/docs/go-citation-policy/},
+  note         = {Undated page; asks that a release date and version number be
+                  stated, preferably both, and that a tool report the release
+                  date and digital object identifier with its results;
+                  retrieved 2026-12-31}
+}
+
+@misc{gorelease,
+  author       = {{Gene Ontology Consortium}},
+  title        = {Gene Ontology release archive},
+  year         = {2026},
+  howpublished = {{Gene Ontology} Consortium release archive},
+  url          = {https://release.geneontology.org/},
+  note         = {Releases from 2004-03-01 onward, each a complete directory
+                  of ontology and annotation files; retrieved 2026-12-31}
+}
+
+@misc{goreleasestats,
+  author       = {{Gene Ontology Consortium}},
+  title        = {Per-release change reports, {go-ontology-changes.tsv} and
+                  {go-annotation-changes.tsv}},
+  year         = {2026},
+  howpublished = {Release statistics directory, release 2026-06-19},
+  url          = {https://release.geneontology.org/2026-06-19/release_stats/},
+  note         = {The consortium's own release-to-release difference, reported
+                  as counts of the terms and annotations added and removed;
+                  retrieved 2026-12-31}
+}
+
+@article{wijesooriya2022,
+  author       = {Wijesooriya, Kaumadi and Jadaan, Sameer A. and Perera,
+                  Kaushalya L. and Kaur, Tanuveer and Ziemann, Mark},
+  title        = {Urgent need for consistent standards in functional
+                  enrichment analysis},
+  journal      = {PLoS Computational Biology},
+  volume       = {18},
+  number       = {3},
+  pages        = {e1009935},
+  year         = {2022},
+  doi          = {10.1371/journal.pcbi.1009935}
+}
+
+% ---------------------------------------------------------------------------
+%  Evaluation: knowledge strata, information content, nulls
+% ---------------------------------------------------------------------------
+
+@article{cafa2016,
+  author       = {Jiang, Yuxiang and Oron, Tal Ronnen and Clark, Wyatt T. and
+                  Bankapur, Asma R. and D'Andrea, Daniel and Lepore, Rosalba
+                  and Funk, Christopher S. and Kahanda, Indika and others},
+  title        = {An expanded evaluation of protein function prediction
+                  methods shows an improvement in accuracy},
+  journal      = {Genome Biology},
+  volume       = {17},
+  number       = {1},
+  pages        = {184},
+  year         = {2016},
+  doi          = {10.1186/s13059-016-1037-6}
+}
+
+@misc{cafa2026,
+  author       = {De Paolis Kaluza, M. Clara and Ramola, Rashika and Joshi,
+                  Parnal and Piovesan, Damiano and Reade, Walter and Orchard,
+                  Sandra and Martin, Maria J. and Ignatchenko, Alex and Rost,
+                  Burkhard and Orengo, Christine A. and Robinson-Rechavi, Marc
+                  and Durand, Dannie and Brenner, Steven E. and Greene, Casey
+                  S. and Mooney, Sean D. and Friedberg, Iddo and Radivojac,
+                  Predrag},
+  title        = {Advances in protein function prediction from the fifth
+                  {CAFA} challenge},
+  year         = {2026},
+  howpublished = {bioRxiv},
+  doi          = {10.64898/2026.04.27.716980},
+  note         = {Preprint, posted 2026-04-30, not peer reviewed}
+}
+
+@incollection{friedberg2017,
+  author       = {Friedberg, Iddo and Radivojac, Predrag},
+  title        = {Community-wide evaluation of computational function
+                  prediction},
+  booktitle    = {The {Gene Ontology} Handbook},
+  editor       = {Dessimoz, Christophe and {\v S}kunca, Nives},
+  series       = {Methods in Molecular Biology},
+  volume       = {1446},
+  pages        = {133--146},
+  publisher    = {Springer},
+  year         = {2017},
+  doi          = {10.1007/978-1-4939-3743-1_10}
+}
+
+@article{kahanda2015,
+  author       = {Kahanda, Indika and Funk, Christopher S. and Ullah, Fahad
+                  and Verspoor, Karin M. and Ben-Hur, Asa},
+  title        = {A close look at protein function prediction evaluation
+                  protocols},
+  journal      = {GigaScience},
+  volume       = {4},
+  pages        = {41},
+  year         = {2015},
+  doi          = {10.1186/s13742-015-0082-5}
+}
+
+@article{dessimoz2013,
+  author       = {Dessimoz, Christophe and {\v S}kunca, Nives and Thomas, Paul
+                  D.},
+  title        = {{CAFA} and the open world of protein function predictions},
+  journal      = {Trends in Genetics},
+  volume       = {29},
+  number       = {11},
+  pages        = {609--610},
+  year         = {2013},
+  doi          = {10.1016/j.tig.2013.09.005}
+}
+
+@article{jiang2014,
+  author       = {Jiang, Yuxiang and Clark, Wyatt T. and Friedberg, Iddo and
+                  Radivojac, Predrag},
+  title        = {The impact of incomplete knowledge on the evaluation of
+                  protein function prediction: a structured-output learning
+                  perspective},
+  journal      = {Bioinformatics},
+  volume       = {30},
+  number       = {17},
+  pages        = {i609--i616},
+  year         = {2014},
+  doi          = {10.1093/bioinformatics/btu472}
+}
+
+@article{negatives2020,
+  author       = {Warwick Vesztrocy, Alex and Dessimoz, Christophe},
+  title        = {Benchmarking gene ontology function predictions using
+                  negative annotations},
+  journal      = {Bioinformatics},
+  volume       = {36},
+  number       = {Supplement 1},
+  pages        = {i210--i218},
+  year         = {2020},
+  doi          = {10.1093/bioinformatics/btaa466}
+}
+
+@article{plyusnin2019,
+  author       = {Plyusnin, Ilya and Holm, Liisa and T{\"o}r{\"o}nen, Petri},
+  title        = {Novel comparison of evaluation metrics for gene ontology
+                  classifiers reveals drastic performance differences},
+  journal      = {PLoS Computational Biology},
+  volume       = {15},
+  number       = {11},
+  pages        = {e1007419},
+  year         = {2019},
+  doi          = {10.1371/journal.pcbi.1007419}
+}
+
+@article{mazandu2014,
+  author       = {Mazandu, Gaston K. and Mulder, Nicola J.},
+  title        = {Information content-based gene ontology functional
+                  similarity measures: which one to use for a given biological
+                  data type?},
+  journal      = {PLoS ONE},
+  volume       = {9},
+  number       = {12},
+  pages        = {e113859},
+  year         = {2014},
+  doi          = {10.1371/journal.pone.0113859}
+}
+
+@article{weber2019,
+  author       = {Weber, Lukas M. and Saelens, Wouter and Cannoodt, Robrecht
+                  and Soneson, Charlotte and Hapfelmeier, Alexander and
+                  Gardner, Paul P. and Boulesteix, Anne-Laure and Saeys, Yvan
+                  and Robinson, Mark D.},
+  title        = {Essential guidelines for computational method benchmarking},
+  journal      = {Genome Biology},
+  volume       = {20},
+  pages        = {125},
+  year         = {2019},
+  doi          = {10.1186/s13059-019-1738-8}
+}
+
+@article{gillis2011,
+  author       = {Gillis, Jesse and Pavlidis, Paul},
+  title        = {The impact of multifunctional genes on ``guilt by
+                  association'' analysis},
+  journal      = {PLoS ONE},
+  volume       = {6},
+  number       = {2},
+  pages        = {e17258},
+  year         = {2011},
+  doi          = {10.1371/journal.pone.0017258}
+}
+
+@article{gilliscafa2013,
+  author       = {Gillis, Jesse and Pavlidis, Paul},
+  title        = {Characterizing the state of the art in the computational
+                  assignment of gene function: lessons from the first critical
+                  assessment of functional annotation ({CAFA})},
+  journal      = {BMC Bioinformatics},
+  volume       = {14},
+  number       = {Supplement 3},
+  pages        = {S15},
+  year         = {2013},
+  doi          = {10.1186/1471-2105-14-S3-S15}
+}
+
+% ---------------------------------------------------------------------------
+%  Reproducible computation: addressing, manifests, provenance
+% ---------------------------------------------------------------------------
+
+@article{elliott2020,
+  author       = {Elliott, Michael J. and Poelen, Jorrit H. and Fortes, Jose
+                  A. B.},
+  title        = {Toward reliable biodiversity dataset references},
+  journal      = {Ecological Informatics},
+  volume       = {59},
+  pages        = {101132},
+  year         = {2020},
+  doi          = {10.1016/j.ecoinf.2020.101132}
+}
+
+@article{rocrate2022,
+  author       = {Soiland-Reyes, Stian and Sefton, Peter and Crosas, Merc{\`e}
+                  and Castro, Leyla Jael and Coppens, Frederik and Fernandez,
+                  Jose M. and Garijo, Daniel and Gruening, Bjoern and La Rosa,
+                  Marco and Leo, Simone and O Carragain, Eoghan and Portier,
+                  Marc and Trisovic, Ana and {RO-Crate Community} and Groth,
+                  Paul and Goble, Carole},
+  title        = {Packaging research artefacts with {RO-Crate}},
+  journal      = {Data Science},
+  volume       = {5},
+  number       = {2},
+  pages        = {97--138},
+  year         = {2022},
+  doi          = {10.3233/DS-210053}
+}
+
+@misc{provdm2013,
+  author       = {Moreau, Luc and Missier, Paolo},
+  title        = {{PROV-DM}: the {PROV} data model},
+  year         = {2013},
+  howpublished = {{W3C} Recommendation, 30 April 2013},
+  url          = {https://www.w3.org/TR/2013/REC-prov-dm-20130430/},
+  note         = {Editors, for the {W3C} Provenance Working Group; retrieved
+                  2026-12-31}
+}
+
+@article{freire2008,
+  author       = {Freire, Juliana and Koop, David and Santos, Emanuele and
+                  Silva, Claudio T.},
+  title        = {Provenance for computational tasks: a survey},
+  journal      = {Computing in Science and Engineering},
+  volume       = {10},
+  number       = {3},
+  pages        = {11--21},
+  year         = {2008},
+  doi          = {10.1109/MCSE.2008.79}
+}
+
+@incollection{guix2015,
+  author       = {Court{\`e}s, Ludovic and Wurmus, Ricardo},
+  title        = {Reproducible and user-controlled software environments in
+                  {HPC} with {Guix}},
+  booktitle    = {Euro-Par 2015: Parallel Processing Workshops},
+  series       = {Lecture Notes in Computer Science},
+  pages        = {579--591},
+  publisher    = {Springer},
+  year         = {2015},
+  doi          = {10.1007/978-3-319-27308-2_47}
+}
+
+@article{trisovic2022,
+  author       = {Trisovic, Ana and Lau, Matthew K. and Pasquier, Thomas and
+                  Crosas, Merc{\`e}},
+  title        = {A large-scale study on research code quality and execution},
+  journal      = {Scientific Data},
+  volume       = {9},
+  pages        = {60},
+  year         = {2022},
+  doi          = {10.1038/s41597-022-01143-6}
+}
+
+@article{fair2016,
+  author       = {Wilkinson, Mark D. and Dumontier, Michel and Aalbersberg,
+                  IJsbrand Jan and Appleton, Gabrielle and Axton, Myles and
+                  Baak, Arie and others},
+  title        = {The {FAIR} Guiding Principles for scientific data management
+                  and stewardship},
+  journal      = {Scientific Data},
+  volume       = {3},
+  pages        = {160018},
+  year         = {2016},
+  doi          = {10.1038/sdata.2016.18}
+}
+
+@article{sandve2013,
+  author       = {Sandve, Geir Kjetil and Nekrutenko, Anton and Taylor, James
+                  and Hovig, Eivind},
+  title        = {Ten simple rules for reproducible computational research},
+  journal      = {PLoS Computational Biology},
+  volume       = {9},
+  number       = {10},
+  pages        = {e1003285},
+  year         = {2013},
+  doi          = {10.1371/journal.pcbi.1003285}
+}
+
+@article{stodden2016,
+  author       = {Stodden, Victoria and McNutt, Marcia and Bailey, David H.
+                  and Deelman, Ewa and Gil, Yolanda and Hanson, Brooks and
+                  Heroux, Michael A. and Ioannidis, John P. A. and Taufer,
+                  Michela},
+  title        = {Enhancing reproducibility for computational methods},
+  journal      = {Science},
+  volume       = {354},
+  number       = {6317},
+  pages        = {1240--1241},
+  year         = {2016},
+  doi          = {10.1126/science.aah6168}
+}
+
+@article{peng2011,
+  author       = {Peng, Roger D.},
+  title        = {Reproducible research in computational science},
+  journal      = {Science},
+  volume       = {334},
+  number       = {6060},
+  pages        = {1226--1227},
+  year         = {2011},
+  doi          = {10.1126/science.1213847}
+}
+
+@article{leekpeng2015,
+  author       = {Leek, Jeffrey T. and Peng, Roger D.},
+  title        = {Opinion: reproducible research can still be wrong: adopting
+                  a prevention approach},
+  journal      = {Proceedings of the National Academy of Sciences},
+  volume       = {112},
+  number       = {6},
+  pages        = {1645--1646},
+  year         = {2015},
+  doi          = {10.1073/pnas.1421412111}
+}
+
+@article{nuijten2016,
+  author       = {Nuijten, Mich{\`e}le B. and Hartgerink, Chris H. J. and van
+                  Assen, Marcel A. L. M. and Epskamp, Sacha and Wicherts,
+                  Jelte M.},
+  title        = {The prevalence of statistical reporting errors in psychology
+                  (1985--2013)},
+  journal      = {Behavior Research Methods},
+  volume       = {48},
+  number       = {4},
+  pages        = {1205--1226},
+  year         = {2016},
+  doi          = {10.3758/s13428-015-0664-2}
+}
+
+@article{ziemann2016,
+  author       = {Ziemann, Mark and Eren, Yotam and El-Osta, Assam},
+  title        = {Gene name errors are widespread in the scientific literature},
+  journal      = {Genome Biology},
+  volume       = {17},
+  pages        = {177},
+  year         = {2016},
+  doi          = {10.1186/s13059-016-1044-7}
 }

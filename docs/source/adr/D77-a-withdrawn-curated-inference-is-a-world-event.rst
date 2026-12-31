@@ -37,7 +37,13 @@ model-organism databases carry 74.5 % of it (MGI 45.56 %, RGD 20.58 %, TAIR 8.31
 and the codes are exactly ``CURATED_CODES`` and nothing else, led by ISO 69.15 %, RCA
 9.40 %, ISS 8.95 % and ISM 6.89 %. **No experimental code appears at all**, which the
 platform states in its own words: curated inference is "never truth, none of them is
-a measurement".
+a measurement". A removal in bulk is not by itself an error signal: the team that
+maintains the Gene Ontology annotations inside UniProt, describing dated releases in
+which large numbers of annotations went at once, states that such changes "do not
+necessarily imply that previous annotations were incorrect" :cite:`huntley2014`. One
+grain up the consortium obsoletes a term created from an article that was later
+retracted, when no other evidence supports it :cite:`goconsortium2023`; there the
+evidence behind the claim had failed.
 
 Rule 12 already gives a curated *gain* a world class, ``world:new_assertion``. Its
 retraction had none, and fell to rule 15 in all 11,365 of its rows. That asymmetry is
@@ -132,10 +138,46 @@ was for.
 carried ``(4, 15)``: rule 4 still gives the class and the extra match is recorded rather
 than hidden, which is what invariant 45 asks for.
 
-Rules 2, 3, 4 and 7 still win where they match, which is 0.67 % of curated losses in
-the built store (``instrument:ontology_rule`` 67,741 pairs, ``instrument:identity``
-23,803, ``instrument:scope`` 20,643). Tests pin each of those, and the tier gate is
-pinned as untouched: this change does not close that separate gap.
+Rules 2, 3, 4 and 7 still win where they match: **112,480 of 17,683,159 pairs, 0.64 %**,
+with ``instrument:ontology_rule`` 67,746 pairs, ``instrument:identity`` 24,091 and
+``instrument:scope`` 20,643. That is counted by ``primary_class`` over the rows of
+``attribution_counts.parquet`` whose ``frame`` is ``cut_axis`` rather than ``own_axis``, the
+column's only two values, whose ``population`` is ``at_risk``, the training population, and
+whose ``group`` is ``curated`` and ``event`` is ``loss``, and the pairs are summed over the
+four values of ``instance``, which are the cut points 160, 177, 194 and 211 and not four
+axes, so a step inside more than one cut is counted once per cut. Every clause of that
+filter earns its place. Pairs and not proteins, because the table holds a ``proteins`` count
+per row and no accession at all: one class's rows span steps, aspects and causes, the same
+step returns at every later cut, and ``instrument:scope`` shows what that does, 250, 250,
+249 and 246 proteins for the single step 140 to 141 at cuts 160, 177, 194 and 211. Summing
+that column bounds the distinct proteins from above and does not count them, and the store
+carries nothing a distinct count could be derived from.
+Rule 2 wins none of these, every ``instrument:ontology`` pair in this store being a truth
+gain on the own axis; on the reading population only rule 7 fires at all, 20,494 pairs of
+4,715,293, 0.43 %; and counted by cause rather than by class the same rules give 67,741
+and 23,803, which leave out the 5 ontology-rule pairs whose ``cause`` is ``negation`` and
+the 288 identity pairs whose cause is ``protein_left``. A class is not its largest cause.
+``instrument:ontology_rule`` is the ontology's own history explaining the loss, a taxon
+constraint added to the term or a ``gocheck_do_not_annotate`` subset, and taxon
+constraints are formalised and checked in order to find the annotations that violate them
+:cite:`deegan2010`.
+
+No test asserts any of those counts, and none should: a measured figure is derived from
+the store rather than pinned. What the tests pin is the order. One synthetic curated
+retraction per rule, each asserting both the class and the ``first_rule`` that gave it,
+holds rule 2 ahead of rule 12 on a loss whose ``cause`` is ``ontology``, rule 3 on
+``protein_merged``, rule 4 on a scope step whose membership also went, and rule 7 on a
+loss carrying an ontology rule event. The tier gate is pinned the same way and as
+untouched, a curated ``evidence_upgrade`` or ``evidence_downgrade`` still resolving to
+``statement:tier_move``: this change does not close that separate gap. It is a gap and
+not a verdict on the ordering it would have to read. ``TIER`` has five levels: truth above
+curated above phylogenetic above the three electronic groups, which share one level, above
+``no_data``, the channel :doc:`ADR-D79 </adr/D79-an-absence-of-data-is-a-statement>` names.
+That order is a modelling choice and not a measured fact: the assumption that experimental
+annotations are of higher quality than electronic ones "has yet to be empirically
+demonstrated" :cite:`gaudetprimer2017`, and for the non-experimental curated codes alone
+(RCA, ISS, TAS, NAS, IC) a published measurement runs the other way, reliability 0.52 for
+electronic against 0.33 for those :cite:`skunca2012`.
 
 Consequences
 ------------
