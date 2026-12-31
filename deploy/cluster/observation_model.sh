@@ -17,7 +17,12 @@
 # The log names the outcome in one word: complete after an exit 0 whose store's manifest
 # hashes to its folder's name, refused after an exit 2 (an input did not hold: a cut that is
 # not a snapshot of the store, an axis file that is not the one it read, an ontology history
-# store of another mark), failed otherwise. OBSERVATION_MODEL_BUILT closes a complete job.
+# store of another mark, or a file of CODE_DIR changed while the build ran, read again as each
+# instance is observed and refused rather than recording a builder the build did not run with,
+# invariant 28), failed otherwise. A build that does not finish keeps the row groups of the
+# instances it did observe as OUT/<mark>/.failed-<when>-<pid>/, whose path it writes to
+# standard error; nothing removes it, and the next build of the mark names it again.
+# OBSERVATION_MODEL_BUILT closes a complete job.
 #
 # Time and memory: not yet measured on a real store. The addendum's 8.3 measures them on the
 # lattice store first and sizes the series request from that run: the build writes to
