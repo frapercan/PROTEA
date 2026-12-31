@@ -89,10 +89,18 @@ def test_the_build_records_the_report_of_every_instance(
     for record in manifest["instances"].values():
         assert record["rule_order_effect"]
         assert {"unattributed_pairs", "unresolved_pairs", "cells"} <= set(record["review"])
+    # Rule 1 holds the two event kinds whose row carries no verdict on a cause (ADR-D78),
+    # and the last rule keeps its number, which is what every reading of the review list so
+    # far cites.
     assert manifest["vocabulary"]["rules"][0] == {
         "order": 1,
-        "name": "censored",
-        "classes": ["censored"],
+        "name": "event_kind",
+        "classes": ["censored", "statement:tier_move"],
+    }
+    assert manifest["vocabulary"]["rules"][-1] == {
+        "order": 15,
+        "name": "otherwise",
+        "classes": ["unattributed"],
     }
     # The same inputs build the same store, byte for byte.
     assert build.main(args) == 0

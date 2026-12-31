@@ -36,7 +36,7 @@ import pyarrow as pa
 
 from protea.core.knowledge_presence import counts
 from protea.core.knowledge_presence.counts import POPULATIONS, bits_saved
-from protea.core.observation_model.rules import FLAGS, RULES, Attribution
+from protea.core.observation_model.rules import FAMILIES, FLAGS, RULES, Attribution
 
 #: The strata of an attribution counts row, in order, after its frame and population.
 STRATA: Final[tuple[str, ...]] = (
@@ -82,6 +82,41 @@ CAUSE_COUNTS_SCHEMA: Final[pa.Schema] = pa.schema(
         ("graph_only_gains", pa.int64()),
     ]
 )
+#: The strata of a joint row, in order, after its frame and population. A joint row holds
+#: one transition's whole committee rather than one channel's verdict: the same (protein,
+#: term) movement is seen by every channel that holds the term, and ``attribution_counts``
+#: carries one row per channel, so summing its pairs counts a transition once per channel.
+#: A joint row counts it once, and records what its channels said: ``families``, a mask over
+#: :data:`FAMILIES`; ``truth_family``, the family the aggregated ``truth`` channel gave, or
+#: empty where it gave none; ``channels``, how many channel verdicts the transition drew;
+#: and ``min_rule``, the lowest-numbered rule that matched any of them. No rollup rule is
+#: applied here and none is implied: the row is the joint distribution a rollup is chosen
+#: from, so a rule can be weighed afterwards without reading the stores again.
+JOINT_STRATA: Final[tuple[str, ...]] = (
+    "earlier",
+    "later",
+    "aspect",
+    "event",
+    "families",
+    "truth_family",
+    "channels",
+    "min_rule",
+)
+_JOINT_TYPES: Final[dict[str, pa.DataType]] = {
+    "earlier": pa.int32(),
+    "later": pa.int32(),
+    "families": pa.int32(),
+    "channels": pa.int32(),
+    "min_rule": pa.int8(),
+}
+JOINT_SCHEMA: Final[pa.Schema] = pa.schema(
+    [("instance", pa.int32()), ("frame", pa.string()), ("population", pa.string())]
+    + [(name, _JOINT_TYPES.get(name, pa.string())) for name in JOINT_STRATA]
+    + [("proteins", pa.int64()), ("transitions", pa.int64())]
+)
+#: The channel whose verdict is the aggregate of the others, recorded on its own in a joint
+#: row because a rollup that defers to it must be weighable against one that does not.
+TRUTH_GROUP: Final[str] = "truth"
 _CAMPAIGN: Final[int] = 1 << FLAGS.index("campaign_block")
 _BULK_RETRACTION: Final[int] = 1 << FLAGS.index("bulk_retraction")
 
@@ -94,6 +129,8 @@ class AttributionTally:
     proteins: Counter[tuple[Any, ...]] = field(default_factory=Counter)
     blocks: counts.Tally = field(default_factory=counts.Tally)
     causes: Counter[tuple[Any, ...]] = field(default_factory=Counter)
+    joint: Counter[tuple[Any, ...]] = field(default_factory=Counter)
+    joint_proteins: Counter[tuple[Any, ...]] = field(default_factory=Counter)
     mapping_lag: Counter[tuple[str, str, int | None]] = field(default_factory=Counter)
     views_not_served: set[tuple[int, int]] = field(default_factory=set)
 
@@ -124,6 +161,50 @@ class AttributionTally:
                     seen[(frame, population, *cell)].add(event["accession"])
         for cell, accessions in seen.items():
             self.proteins[cell] += len(accessions)
+        self._add_joint(frame, events)
+
+    def _add_joint(
+        self, frame: str, events: Sequence[tuple[Mapping[str, Any], Attribution, tuple[str, str]]]
+    ) -> None:
+        """The same events counted once per transition rather than once per channel.
+
+        A transition is one (protein, term) moving one way over one step, which every
+        channel holding the term reports on its own. Grouped per population, because an
+        event belongs to the populations its own row names and the channels of one
+        transition need not agree on them.
+        """
+        for population in POPULATIONS:
+            committee: dict[tuple[Any, ...], list[tuple[Mapping[str, Any], Attribution]]]
+            committee = defaultdict(list)
+            for event, found, _block in events:
+                if event.get(population):
+                    key = (event["earlier"], event["later"], event["term"], event["event"])
+                    committee[(event["accession"], *key)].append((event, found))
+            seen: dict[tuple[Any, ...], set[str]] = defaultdict(set)
+            for (accession, earlier, later, _term, event_name), verdicts in committee.items():
+                families = 0
+                truth_family = ""
+                for event, found in verdicts:
+                    family = found.primary.split(":")[0]
+                    families |= 1 << FAMILIES.index(family)
+                    if event["group"] == TRUTH_GROUP:
+                        truth_family = family
+                cell = (
+                    frame,
+                    population,
+                    earlier,
+                    later,
+                    verdicts[0][0]["aspect"],
+                    event_name,
+                    families,
+                    truth_family,
+                    len(verdicts),
+                    min(found.first_rule for _event, found in verdicts),
+                )
+                self.joint[cell] += 1
+                seen[cell].add(accession)
+            for cell, accessions in seen.items():
+                self.joint_proteins[cell] += len(accessions)
 
     def add_tally(self, other: AttributionTally) -> None:
         """Another slice's tally: disjoint proteins, so every count adds."""
@@ -131,6 +212,8 @@ class AttributionTally:
         self.proteins.update(other.proteins)
         self.blocks.add_tally(other.blocks)
         self.causes.update(other.causes)
+        self.joint.update(other.joint)
+        self.joint_proteins.update(other.joint_proteins)
         self.mapping_lag.update(other.mapping_lag)
         self.views_not_served |= other.views_not_served
 
@@ -204,6 +287,21 @@ def counts_rows(
         else:
             rows[merged] = {**row, "proteins": tally.proteins[key], "pairs": n}
     return sorted(rows.values(), key=lambda r: tuple(map(str, r.values())))
+
+
+def joint_rows(tally: AttributionTally, instance: int) -> list[dict[str, Any]]:
+    """The joint rows of one instance: its transitions counted once, with their committee.
+
+    No block flags here: a block is a property of one channel's key, and a joint row is
+    the transition the channels share.
+    """
+    rows = []
+    for key, n in tally.joint.items():
+        frame, population, *cell = key
+        row: dict[str, Any] = {"instance": instance, "frame": frame, "population": population}
+        row.update(zip(JOINT_STRATA, cell, strict=True))
+        rows.append({**row, "proteins": tally.joint_proteins[key], "transitions": n})
+    return sorted(rows, key=lambda r: tuple(map(str, r.values())))
 
 
 def cause_rows(tally: AttributionTally, instance: int) -> list[dict[str, Any]]:

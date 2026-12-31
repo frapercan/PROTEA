@@ -120,6 +120,22 @@ Data model and corpus
   release, the live tiers and their annotated UniRef50 neighbours, each member
   with its donor admission route and each GOA row with its evidence channel,
   under a sha256 manifest (:doc:`ADR-D59 </adr/D59-the-corpus-at-a-cut-is-a-photo>`).
+- A curated inference taken back by its curator is a world event, not an
+  instrument one: rule 12 gives a curated gain ``world:new_assertion`` and its
+  retraction ``world:withdrawn_inference``, which leaves the instrument share of
+  losses unmoved (:doc:`ADR-D77
+  </adr/D77-a-withdrawn-curated-inference-is-a-world-event>`).
+- A tier move is one row per (protein, term) and not one per channel, so rule 1
+  gives it ``statement:tier_move``, a class that names the grain and not a cause:
+  what moved the tier is a gain or a loss on the channel whose tier moved,
+  attributed on its own row (:doc:`ADR-D78
+  </adr/D78-a-tier-move-is-a-different-grain>`).
+- The channel that reports an absence of biological data had no rule of its own, so
+  rule 13 now reads it beside the channel that records a measurement and gives
+  ``world:no_data_declared`` and ``world:no_data_withdrawn``: every ND statement
+  sits on an aspect root, and withdrawing one usually leaves the root held by
+  another channel, so the class names the row and not the knowledge (:doc:`ADR-D79
+  </adr/D79-an-absence-of-data-is-a-statement>`).
 
 Representations
 ---------------

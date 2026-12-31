@@ -22,6 +22,7 @@ import pyarrow.parquet as pq
 
 from protea.core.ontology_history.facts import Fact
 from protea.core.ontology_history.manifest import StoreUnverified, verify_folder
+from protea.core.ontology_history.view import NO_WORD
 
 
 @dataclass(frozen=True)
@@ -57,10 +58,16 @@ def ordinal_of(store: Store, snapshot: int) -> int:
 
 
 def _present(table: Any, ordinal: int) -> Any:
-    """The rows whose bit ``ordinal`` is set; no other bit is tested."""
+    """The rows whose bit ``ordinal`` is set; no other bit is tested.
+
+    The zero is a uint64 scalar, never a bare ``0``: Arrow has no type holding both
+    uint64 and int64, so comparing a presence word against a signed zero narrows the
+    word to int64, and a word with bit 63 set does not fit. That bit is set for the
+    first time by a store with 64 snapshots or more.
+    """
     column, bit = ("presence_low", ordinal) if ordinal < 64 else ("presence_high", ordinal - 64)
     bits = pc.bit_wise_and(table.column(column), pa.scalar(1 << bit, pa.uint64()))
-    return table.filter(pc.not_equal(bits, 0))
+    return table.filter(pc.not_equal(bits, NO_WORD))
 
 
 def facts_at(store: Store, ordinal: int, kinds: Iterable[int] | None = None) -> set[Fact]:

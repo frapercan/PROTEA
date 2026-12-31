@@ -162,7 +162,9 @@ EXPECTED: list[tuple[tuple[int, int], str, str, str, str, str, int, tuple[int, .
     ),
     (S, "G11111", "truth", "gain", scenario.MERGE_TARGET, "world:new_assertion", 13, (13, 15), ()),
     (S, "E6A666", "truth", "gain", T, "world:new_assertion", 13, (13, 15), ()),
-    (SEAM, "A99999", "curated", "loss", C, "instrument:scope", 4, (4, 15), ()),
+    # Rule 12 also matches this curated retraction, and rule 4 still gives the class: the
+    # extra match is what invariant 45 asks to be recorded, not hidden.
+    (SEAM, "A99999", "curated", "loss", C, "instrument:scope", 4, (4, 12, 15), ()),
     (SEAM, "K11111", "truth", "recoded", C, "instrument:format", 5, (5, 6, 15), ()),
     (
         SEAM,

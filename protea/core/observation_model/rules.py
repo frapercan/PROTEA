@@ -24,6 +24,36 @@ hidden as world knowledge (the critique, issue 3). A needed input missing is
 mechanism; no class or flag removes an event from the store, the population or the scored
 truth.
 
+**A withdrawn inference is a world event, not an instrument one.** Rule 12 gives a curated
+gain ``world:new_assertion`` and its retraction ``world:withdrawn_inference``: a curator
+takes back a statement about this protein, and measured on the built store the statement
+does not survive it (no channel holds the term afterwards in 92.2 % of cases, and the term
+was never in the truth set at either end in 86.8 %). It is named in the world family for
+that reason, which leaves the instrument share untouched; the finer split by whether
+measurement ever corroborated the statement needs an input the rules do not hold.
+
+**A tier move is a different grain, not an unexplained event.** ``evidence_upgrade`` and
+``evidence_downgrade`` are emitted once per (protein, term) with the statement's best
+channel attached, not once per channel that observed a change, which is why the joint table
+gives every one of them exactly one channel where a gain draws up to six. The move itself
+is always caused by a gain or a loss of the same (protein, term) at the same step, on the
+very channel whose tier moved: measured over the six densest and the six sparsest steps of
+the built store, 99.97 % of tier moves have one and 99.95 % have one that the rules
+explain. Rule 1 therefore gives them ``statement:tier_move``, a class that names the grain
+rather than a cause, because the cause is on another row and this row is not a verdict.
+
+**An absence of data is a statement, and its channel had no rule.** Every other channel has
+a rule of its own; ``no_data`` was the one that never did, which is why 100 % of its gains
+and losses fell to rule 15 and made up 90.3 % of what the failure review list held on the
+reading population after ADR-D77 and ADR-D78. The values were already there: ``origin`` is
+``new_assertion`` on 100 % of those gains and ``cause`` is ``retraction`` on 100 % of those
+losses, and only the channel gate of rule 13 kept the rule from reaching them. Rule 13 now
+reads both channels that speak about measurement, the one that records one and the one that
+records that there is none, and gives ``world:no_data_declared`` and
+``world:no_data_withdrawn``. The family is ``world`` and not ``statement`` because these
+rows are per channel like any gain or loss: ``statement`` is for a row at a different grain,
+which is the distinction ADR-D78 exists to hold.
+
 Standard library only.
 """
 
@@ -36,6 +66,7 @@ from typing import Final, NamedTuple
 #: The primary classes, in the order of the rules that give them.
 PRIMARY_CLASSES: Final[tuple[str, ...]] = (
     "censored",
+    "statement:tier_move",
     "instrument:ontology",
     "instrument:identity",
     "instrument:scope",
@@ -50,12 +81,22 @@ PRIMARY_CLASSES: Final[tuple[str, ...]] = (
     "world:entry_curation",
     "instrument:orthology_pipeline",
     "instrument:phylogenetic_release",
+    "world:withdrawn_inference",
     "world:new_assertion",
     "world:negation",
     "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
     "unresolved",
     "unattributed",
 )
+#: The families of :data:`PRIMARY_CLASSES`, in bit order (bit ``i`` of a families mask is
+#: ``FAMILIES[i]``). Derived from the classes themselves, so a class added to the tuple
+#: above cannot leave a family unnamed: the part before the colon is the family, and a
+#: class with no colon is its own.
+FAMILIES: Final[tuple[str, ...]] = tuple(sorted({name.split(":")[0] for name in PRIMARY_CLASSES}))
+
+
 #: The flags, in bit order (bit ``i`` of a flags mask is ``FLAGS[i]``).
 FLAGS: Final[tuple[str, ...]] = (
     "campaign_block",
@@ -97,6 +138,10 @@ APPLIED_STATES: Final[tuple[str, ...]] = ("changed", "stable", "unknown")
 #: A protein's sequence over the step, by its md5 at both ends.
 SEQUENCE_STATES: Final[tuple[str, ...]] = ("same", "changed", "unknown")
 _CHANGES: Final[frozenset[str]] = frozenset({"gain", "loss"})
+#: The events emitted once per (protein, term) rather than once per channel: the statement
+#: is held at both ends and its highest tier moved, which is a summary of the gain or loss
+#: that moved it and carries the statement's best channel rather than the one that saw it.
+_TIER_MOVES: Final[frozenset[str]] = frozenset({"evidence_upgrade", "evidence_downgrade"})
 
 
 @dataclass(frozen=True)
@@ -155,8 +200,21 @@ class Match(NamedTuple):
 Rule = Callable[[EventInputs], Match | None]
 
 
-def _censored(x: EventInputs) -> Match | None:
-    return Match("censored") if x.event == "censored" else None
+def _event_kind(x: EventInputs) -> Match | None:
+    """The two event kinds whose row carries no verdict on a cause, by the kind alone.
+
+    ``censored``: the channel was not observed at both ends, so nothing about the term can
+    be read from the step. A tier move: the row is one per (protein, term) and not one per
+    channel, and what moved the tier is a gain or a loss of the same pair on the channel
+    whose tier moved, attributed on its own row. Naming the grain is the whole of the
+    class: a tier move inherits whatever that row was given, and the rules cannot read it
+    from here, since :class:`EventInputs` holds one event and never its neighbours.
+    """
+    if x.event == "censored":
+        return Match("censored")
+    if x.event in _TIER_MOVES:
+        return Match("statement:tier_move")
+    return None
 
 
 def _ontology(x: EventInputs) -> Match | None:
@@ -247,10 +305,30 @@ def _phylogenetic(x: EventInputs) -> Match | None:
 
 
 def _curated(x: EventInputs) -> Match | None:
-    if x.group == "curated" and x.event == "gain":
+    if x.group != "curated":
+        return None
+    if x.event == "gain":
         if x.support is not None and x.support.source_gained:
             return Match("world:propagated")
         return Match("world:new_assertion")
+    # The symmetric loss. A curated gain is a world event here, so a curated retraction
+    # having had no class was an omission in the table rather than a position: it is a
+    # statement being taken back, by a curator, on this protein.
+    #
+    # Two guards, and neither is free. ``merges_known`` is required because rule 14 comes
+    # later and a loss whose merges are unknown may be the merge rather than the
+    # withdrawal, which stays ``unresolved``. And a coarse step that CONTAINS a declared
+    # scope seam is left alone: ``seam_inside_step`` says the step's changes cannot be
+    # told apart from the seam's, which is why rules 4 and 5 stand down there, and a
+    # withdrawal cannot be claimed where a scope change would look the same.
+    if (
+        x.event == "loss"
+        and x.cause == "retraction"
+        and x.merges_known
+        and "seam_inside_step" not in x.event_flags
+        and "seam_inside_step" not in x.step_flags
+    ):
+        return Match("world:withdrawn_inference")
     return None
 
 
@@ -271,6 +349,61 @@ def _truth(x: EventInputs) -> Match | None:
     if x.event == "loss" and x.cause in _TRUTH_LOSSES:
         return Match(_TRUTH_LOSSES[x.cause])
     return None
+
+
+def _no_data(x: EventInputs) -> Match | None:
+    """The curation record stating that an aspect has no biological data to record.
+
+    ``ND`` is the one evidence code that reports an absence, and it sits on an aspect root
+    because GO puts it there, not because this model assumes it: GORULE:0000011 is
+    implemented as a hard filter, so the root is where a release carries ND even though
+    submitted data still violates the rule. Measured over thirty steps of the built store,
+    ten in each of three density bands, every ND event is on a root in each population taken
+    on its own, 1,508 of 1,508 on the training population and 1,012 of 1,012 on the reading
+    one; the two are not nested and are never summed. A census of the whole series, at the
+    key grain rather than the event grain, puts 96,263 of 96,269 ND keys on a root, with no
+    exception at all over releases 157 to 211, and ADR-D79 names the six and the release
+    after which they stop.
+
+    The root is held by several channels at once, so withdrawing ND usually leaves the
+    protein holding that root: in all six band-by-population cells the root stays held by
+    another channel after at least 81.6 % of ND losses. Where the root is held by a
+    prediction alone at the end that matters, nothing is contradicted, since a prediction is
+    not biological data; that is 67.5 % of the reading population's probed events, weighted
+    by the three bands' four-cut shares. Those steps are the accession-ordered first 30, 40
+    and 60 of the 373 slices, so each band is a prefix and not a sample, and the 1,012 events
+    read are about 4 % of the ND pairs those steps hold at cut 211. ND arriving where a
+    measurement already holds the root is 1 of the 1,012 ND events on the reading population
+    and 5 of the 1,508 on the training one. The rule ADR-D79 reads
+    on that pairing, GORULE:0000054, is of status approved with no implementation and no row
+    in the current release's rule-violation report: report is what that rule's type field
+    says it is, not an activity anything performs, and the rule forbids nothing.
+
+    The class therefore names what the row IS, a curator's statement about data
+    availability appearing or disappearing, and claims nothing about the knowledge: in
+    18.1 % of these events on the reading population the root's presence does change, and no
+    rule can tell which, because :class:`EventInputs` never holds what the other channels of
+    the pair hold.
+    """
+    if x.group != "no_data":
+        return None
+    if x.event == "gain" and x.origin == "new_assertion":
+        return Match("world:no_data_declared")
+    if x.event == "loss" and x.cause == "retraction":
+        return Match("world:no_data_withdrawn")
+    return None
+
+
+def _measurement_or_its_absence(x: EventInputs) -> Match | None:
+    """What the curation record says about measurement: that there is one, or that there
+    is none.
+
+    One rule for the two channels that speak about measurement itself, rather than a
+    sixteenth rule, so ``otherwise`` keeps the number 15 that every reading of the review
+    list so far cites. The two are disjoint by channel and neither can answer for the
+    other.
+    """
+    return _truth(x) or _no_data(x)
 
 
 def _missing_input(x: EventInputs) -> Match | None:
@@ -298,7 +431,7 @@ class RuleRow(NamedTuple):
 
 #: The rule table of 6.2, in order; the first match gives the primary class.
 RULES: Final[tuple[RuleRow, ...]] = (
-    RuleRow(1, "censored", ("censored",), _censored),
+    RuleRow(1, "event_kind", ("censored", "statement:tier_move"), _event_kind),
     RuleRow(2, "ontology", ("instrument:ontology",), _ontology),
     RuleRow(3, "identity", ("instrument:identity",), _identity),
     RuleRow(4, "scope", ("instrument:scope",), _scope),
@@ -330,12 +463,24 @@ RULES: Final[tuple[RuleRow, ...]] = (
         ("world:propagated", "instrument:phylogenetic_release"),
         _phylogenetic,
     ),
-    RuleRow(12, "curated_inference", ("world:propagated", "world:new_assertion"), _curated),
+    RuleRow(
+        12,
+        "curated_inference",
+        ("world:propagated", "world:new_assertion", "world:withdrawn_inference"),
+        _curated,
+    ),
     RuleRow(
         13,
-        "truth",
-        ("world:new_assertion", "world:negation", "world:retraction", "world:sequence_change"),
-        _truth,
+        "measurement_or_its_absence",
+        (
+            "world:new_assertion",
+            "world:negation",
+            "world:retraction",
+            "world:sequence_change",
+            "world:no_data_declared",
+            "world:no_data_withdrawn",
+        ),
+        _measurement_or_its_absence,
     ),
     RuleRow(14, "missing_input", ("unresolved",), _missing_input),
     RuleRow(15, "otherwise", ("unattributed",), _otherwise),
