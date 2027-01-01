@@ -14,27 +14,25 @@ same (protein, term) emitted in the same transition, and what class each of thos
 The built store cannot answer it: the joint table's committee key holds the event NAME, so
 a tier event and a gain of the same (protein, term) are two different rows of it.
 
-**The original run of this probe was not recorded.** The figure it produced reached a landed
-decision record, but its output went to a terminal and not to a file, so there is no log to
-point at and the releases and slice count it was called with are not known. That is why the
-probe is here: the figure is re-derivable from the store, and any re-reading must say which
-releases and how many slices it read, because the answer depends on both. ``slices`` takes
-``pieces[0:slices]`` of the accession order, so it is a prefix and never a sample.
+**The original run left no log, and its invocation is recorded only in part.** ADR-D78
+states the design, the six densest and the six sparsest steps of the axis and six slices,
+31,458 tier moves, but not which releases those twelve steps were, so reproducing it exactly
+needs the density ranking recomputed first. What exists instead is an independent reading of
+2027-01-01 over ten releases of the no_data probe's middle band and the first 40 of 373
+slices, kept as ``cargas/observation-probes/evidence-tier-moves-20270101T123425.log``.
 
-A re-reading of 2027-01-01 does have a log, kept as
-``cargas/observation-probes/evidence-tier-moves-20270101T123425.log`` with the command, both
-store sha256 and the code revision in its first lines. Over **72,759 tier events of
-1,397,834 events** (5.2 %), at cut 211, on the same middle band and the same 40-slice prefix
-as the committee reading, so the two are read on the same proteins: **rule 1 names every one
-of them** ``statement:tier_move``, and **99.90 % sit beside a gain or a loss of the same
-(protein, term) that is itself explained**. Only 41 events (0.06 %) sit beside an
-unexplained change and only 30 (0.04 %) beside no change at all. In 99.95 % the channel
-whose tier moved is the channel that reported the presence change. The move itself is
-overwhelmingly one direction, electronic to phylogenetic at 70.82 %, and its commonest
-co-located cause is ``instrument:phylogenetic_release`` at 43.09 %.
+It agrees with the record on different proteins, different steps and 72,759 tier events
+against the record's 31,458: **rule 1 names every one of them** ``statement:tier_move``, and
+**99.90 % sit beside a gain or a loss of the same (protein, term) that is itself explained**
+against the record's 99.95 %, while 99.95 % of them were emitted by the very channel whose
+tier moved against the record's 99.97 %. The residue is 41 events (0.06 %) beside an
+unexplained change and 30 (0.04 %) beside no change at all, against the record's 5 and 10.
+The move itself is overwhelmingly one direction, electronic to phylogenetic at 70.82 %, and
+its commonest co-located cause is ``instrument:phylogenetic_release`` at 43.09 %.
 
-This is the measurement behind reading a tier move at a grain of its own: the cause is on
-another row of the same step, not missing.
+That agreement is the measurement behind reading a tier move at a grain of its own: the cause
+is on another row of the same step, not missing. ``slices`` takes ``pieces[0:slices]`` of the
+accession order, so it is a prefix and never a sample.
 
 Usage: evidence_tier_moves.py <presence> <ontology history> <obo> <cut>
        <releases, comma separated> <slices>

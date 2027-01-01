@@ -12,13 +12,15 @@
   ADR-D79 quote can be re-derived. Three of them had the store paths and the cut written into
   the source; all of that is now arguments, so the probes read whichever store they are given.
   Each says in its own docstring which store, which releases and how many slices produced the
-  figures that reached a decision record, and the two whose original output was never written
-  to a file say so plainly instead of implying a log exists. Those two were then re-read with
-  their command, their store sha256 and the code revision written into the log header, on one
-  band and one accession prefix so the two readings share their proteins: a withdrawn curated
-  inference leaves the term held by nothing in 98.97 % of 245,022 losses, and 99.90 % of
-  72,759 tier events sit beside an explained gain or loss of the same pair, which is the
-  measurement behind reading a tier move at a grain of its own.
+  figures that reached a decision record. Two of them left no log, and their docstrings say so
+  rather than implying one exists; what those records do state, in prose, is the invocation,
+  so ADR-D77's reading was run again exactly as written (releases 148, 175 and 205 on cut 211,
+  six slices of 373) and **reproduces its figure, 251,480 curated retraction losses**, with the
+  10.61 % truth-channel co-loss beside it. ADR-D78 states its design but not which twelve steps
+  it read, so it was checked instead by an independent reading on another band, which agrees
+  within 0.05 points on both headline figures over more than twice as many events. Every run
+  carries its command, store sha256 and code revision in the log header, and the logs are kept
+  beside the store.
 
 - **A gate against the measure's name written beside a figure without saying which measure**
   (`scripts/check_measure_is_named.py`, wired into the lint workflow). Six measures share the

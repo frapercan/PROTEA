@@ -7,22 +7,23 @@ measures the committee directly on re-derived events: for each curated retractio
 there a truth-group loss of the same (accession, term) in the same step, was the term in
 the truth set at either end, and does any channel still hold it afterwards.
 
-**The original run of this probe was not recorded.** The figure it produced reached a landed
-decision record, but its output went to a terminal and not to a file, so there is no log to
-point at and the releases and slice count it was called with are not known. That is why the
-probe is here: the figure is re-derivable from the store, and any re-reading must say which
-releases and how many slices it read, because the answer depends on both. ``slices`` takes
-``pieces[0:slices]`` of the accession order, so it is a prefix and never a sample.
+**The original run left no log, but its invocation is recorded.** ADR-D77 states it in
+prose: 251,480 curated retraction losses over releases 148, 175 and 205 on cut 211, six
+slices of 373. Running exactly that against the same store reproduces the figure, 251,480,
+and the 10.61 % truth-channel co-loss the record cites beside it. That run is kept as
+``cargas/observation-probes/committee-reproducing-D77-20270101T135757.log``.
 
-A re-reading of 2027-01-01 does have a log, kept as
-``cargas/observation-probes/committee-behind-a-retraction-20270101T120415.log`` with the
-command, the store sha256 and the code revision in its first lines. Over **245,022 curated
-retraction losses**, at cut 211, on the ten releases of the no_data probe's middle band and
-the first 40 of 373 slices: **98.97 % leave the term held by nothing at all**, and of the
-1.03 % that survive the largest share is phylogenetic at 0.28 %. The truth channel emitted
-nothing in the same step in 78.92 % of them and also lost the term in 21.08 %, and that
-second figure is reached independently by the next table, which counts 51,656 terms in the
-truth set at the earlier end and out of it at the later one.
+A second, independent reading of 2027-01-01 took ten releases of the no_data probe's middle
+band and the first 40 of 373 slices, 245,022 curated retraction losses, and is kept as
+``cargas/observation-probes/committee-behind-a-retraction-20270101T120415.log``. There,
+**98.97 % of withdrawals leave the term held by nothing at all**; of the 1.03 % that survive
+the largest share is phylogenetic at 0.28 %. The truth channel emitted nothing in 78.92 % and
+also lost the term in 21.08 %, and that second figure is reached independently by the next
+table, which counts 51,656 terms in the truth set at the earlier end and out of it at the
+later one.
+
+``slices`` takes ``pieces[0:slices]`` of the accession order, so it is a prefix and never a
+sample, and the two readings above are on different bands and different prefixes.
 
 Usage: committee_behind_a_retraction.py <presence> <obo> <cut>
        <releases, comma separated> <slices>
