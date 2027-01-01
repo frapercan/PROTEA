@@ -47,9 +47,12 @@ export async function LadderStatus() {
     new Date(`${asOf}T00:00:00Z`),
   );
 
+  // A rung read outside the driver's stages names none; its note says how it was read.
   const stateLabel = (state: StageState, stage?: string) =>
     state === "read"
-      ? t("states.read", { stage: stage ?? "" })
+      ? stage
+        ? t("states.read", { stage })
+        : t("states.readWithoutStage")
       : state === "running"
         ? t("states.running", { stage: stage ?? "" })
         : t("states.notStarted");

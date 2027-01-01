@@ -16,6 +16,8 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { baseUrl, errorText, getEvaluationResult } from "@/lib/api";
 import { EvalProvenanceBadges } from "@/components/EvalProvenanceBadges";
+import { HistoryMark } from "@/components/HistoryMark";
+import { isResultBeforeTheLadder } from "@/lib/history";
 import type { FrameMaterial } from "@/lib/evalProvenance";
 import StrataPanel from "@/components/StrataPanel";
 import PairedComparisons from "@/components/PairedComparisons";
@@ -251,6 +253,7 @@ export default function EvaluationDetailPage() {
   const search = useSearchParams();
   const t = useTranslations("evaluation");
   const tPanel = useTranslations("windowPanel");
+  const tHistory = useTranslations("history");
   const nameWindow = useWindowName();
   const highlightId = search.get("result");
   // Each read is kept with the window it was for, so the page of another window
@@ -326,6 +329,8 @@ export default function EvaluationDetailPage() {
   };
 
   const sortedResults = useMemo(() => [...(summary?.results ?? [])].sort(newestFirst), [summary]);
+  // The results computed before the ladder's protocol, kept as a record (lib/history.ts).
+  const keptAsHistory = sortedResults.filter((r) => isResultBeforeTheLadder(params.id, r.created_at)).length;
 
   useEffect(() => {
     if (highlightRef.current) {
@@ -462,6 +467,19 @@ export default function EvaluationDetailPage() {
             <span aria-hidden className="text-lg text-blue-700">→</span>
           </Link>
 
+          {keptAsHistory > 0 ? (
+            <p role="note" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              {tHistory.rich("windowNotice", {
+                count: keptAsHistory,
+                link: (chunks) => (
+                  <Link href={`/${params.locale}/history#results-before-the-ladder`} className="font-semibold underline">
+                    {chunks}
+                  </Link>
+                ),
+              })}
+            </p>
+          ) : null}
+
           {summaryError ? (
             <p className="mb-6 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
               {tPanel("error", { message: summaryError })}
@@ -529,7 +547,10 @@ export default function EvaluationDetailPage() {
                               </div>
                             </td>
                             <td className="min-w-[14rem] px-3 py-2 text-xs">
-                              <div className="text-slate-800">{armLabel(r)}</div>
+                              <div className="flex flex-wrap items-center gap-2 text-slate-800">
+                                {armLabel(r)}
+                                {isResultBeforeTheLadder(params.id, r.created_at) ? <HistoryMark /> : null}
+                              </div>
                               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10px] text-slate-500">
                                 <Link
                                   href={`/${params.locale}/instrument/functional-annotation/${r.prediction_set_id}`}

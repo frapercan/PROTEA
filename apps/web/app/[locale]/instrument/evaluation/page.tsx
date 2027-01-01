@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ContextBanner } from "@/components/ContextBanner";
+import { HistoryMark } from "@/components/HistoryMark";
 import { GoaReleaseTimeline } from "@/components/GoaReleaseTimeline";
 import { OperatorOnlyNotice, useMayLaunchJobs } from "@/components/OperatorOnly";
 import {
@@ -13,6 +14,7 @@ import {
   listRerankers, baseUrl, deleteEvaluationResult, deleteEvaluationSet, errorText, runEvaluation,
 } from "@/lib/api";
 import type { AnnotationSet, PredictionSet, ScoringConfig, RerankerModel } from "@/lib/api";
+import { isResultBeforeTheLadder } from "@/lib/history";
 import { KNOWLEDGE_DEFINITION } from "@/lib/knowledgeRegimes";
 import { useWindowName } from "@/lib/useWindowName";
 import { windowLabelParts } from "@/lib/windowLabel";
@@ -657,7 +659,11 @@ function EvaluationSetCard({
                               </RichTooltip>
                             )}
                           </div>
-                          <div className="text-slate-600">{formatDateTime(r.created_at)}</div>
+                          <div className="flex items-center gap-2 text-slate-600">
+                            {formatDateTime(r.created_at)}
+                            {/* Computed before the ladder's protocol: a record, marked as such. */}
+                            {isResultBeforeTheLadder(e.id, r.created_at) ? <HistoryMark /> : null}
+                          </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <a
@@ -803,6 +809,17 @@ export default function EvaluationPage() {
         ]}
         nextStep={{ label: "Scoring configs", href: "/instrument/scoring" }}
       />
+
+      {/* The ladder's toy readings live in the development store; their boards are published as documents. */}
+      <p className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+        {t.rich("stageBoards", {
+          link: (chunks) => (
+            <Link href={`/${locale}/ladder/stages`} className="font-semibold text-blue-700 underline hover:text-blue-800">
+              {chunks}
+            </Link>
+          ),
+        })}
+      </p>
 
       {/* ── Loaded releases (temporal axis) ───────────────────────── */}
       {annotationSets.length > 0 && (

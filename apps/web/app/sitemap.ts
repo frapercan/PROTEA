@@ -28,6 +28,7 @@ const PAGES: ReadonlyArray<Entry> = [
   { path: "", changeFrequency: "daily", priority: 1.0 },
   { path: "/annotate", changeFrequency: "weekly", priority: 0.8 },
   { path: "/instrument", changeFrequency: "weekly", priority: 0.7 },
+  { path: "/ladder/stages", changeFrequency: "weekly", priority: 0.6 },
   { path: "/history", changeFrequency: "monthly", priority: 0.5 },
   { path: "/support", changeFrequency: "monthly", priority: 0.3 },
 ];
