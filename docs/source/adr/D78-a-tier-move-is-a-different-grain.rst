@@ -59,6 +59,19 @@ propagated binding-only molecular-function term; ``tier_events`` reads the raw c
 and does not. The residue is that inconsistency between the two, in full, with nothing left
 over.
 
+**Read wider, the shape holds and one word of it does not.** The probe was run again on
+2027-01-01 at revision ``3a0db0f1``, over ten releases and forty accession-ordered slices:
+72,759 tier moves against the 31,458 above. Every one of them is still given
+``statement:tier_move`` by rule 1. 99.95 % still have the presence change emitted by the very
+channel whose tier moved, four have it from another channel, 99.90 % have one the rules
+explain, and 30 stand alone. Those 30 are still one phenomenon and the one named above: every
+term inside ``Graph.binding``, every aspect molecular function, every case an upgrade. But
+three of them end at ``phylogenetic`` and not at truth, so "all are upgrades to truth"
+describes the probe above rather than the phenomenon, and whatever drops the propagated
+binding-only term is applied on more than the truth side. The smaller probe's figures hold to
+two digits and not to three, which is what a prefix of the accession order buys and what it
+does not.
+
 Decision
 --------
 

@@ -53,6 +53,13 @@
   is the `no_data` channel "and the rest is relation-class changes": of the remaining 12,298
   pairs, 8,424 are relation-class changes and 3,874 are curated losses whose cause is
   `negation`, which ADR-D77's rule deliberately does not claim. The paragraph now names both.
+  Its probe was also re-run wider, over ten releases and forty slices instead of twelve steps
+  and six: 72,759 tier moves against 31,458, every one still given `statement:tier_move` by
+  rule 1, 99.95 % still reported by the channel whose tier moved, and the 30 standing alone
+  still binding-only molecular function to the term. Three of those 30 end at `phylogenetic`
+  and not at truth, so the record's "all are upgrades to truth" described its own probe and
+  not the phenomenon, and the record now says so. Its percentages hold to two digits and not
+  to three.
 
 - **ADR-D77 compared two shares that are not shares of one denominator, and the reader that
   exists to stop that did not stop it** (the record's reconciliation paragraph,
