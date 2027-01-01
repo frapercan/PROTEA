@@ -14,6 +14,16 @@ probe is here: the figure is re-derivable from the store, and any re-reading mus
 releases and how many slices it read, because the answer depends on both. ``slices`` takes
 ``pieces[0:slices]`` of the accession order, so it is a prefix and never a sample.
 
+A re-reading of 2027-01-01 does have a log, kept as
+``cargas/observation-probes/committee-behind-a-retraction-20270101T120415.log`` with the
+command, the store sha256 and the code revision in its first lines. Over **245,022 curated
+retraction losses**, at cut 211, on the ten releases of the no_data probe's middle band and
+the first 40 of 373 slices: **98.97 % leave the term held by nothing at all**, and of the
+1.03 % that survive the largest share is phylogenetic at 0.28 %. The truth channel emitted
+nothing in the same step in 78.92 % of them and also lost the term in 21.08 %, and that
+second figure is reached independently by the next table, which counts 51,656 terms in the
+truth set at the earlier end and out of it at the later one.
+
 Usage: committee_behind_a_retraction.py <presence> <obo> <cut>
        <releases, comma separated> <slices>
 """

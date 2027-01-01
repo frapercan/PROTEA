@@ -21,6 +21,21 @@ probe is here: the figure is re-derivable from the store, and any re-reading mus
 releases and how many slices it read, because the answer depends on both. ``slices`` takes
 ``pieces[0:slices]`` of the accession order, so it is a prefix and never a sample.
 
+A re-reading of 2027-01-01 does have a log, kept as
+``cargas/observation-probes/evidence-tier-moves-20270101T123425.log`` with the command, both
+store sha256 and the code revision in its first lines. Over **72,759 tier events of
+1,397,834 events** (5.2 %), at cut 211, on the same middle band and the same 40-slice prefix
+as the committee reading, so the two are read on the same proteins: **rule 1 names every one
+of them** ``statement:tier_move``, and **99.90 % sit beside a gain or a loss of the same
+(protein, term) that is itself explained**. Only 41 events (0.06 %) sit beside an
+unexplained change and only 30 (0.04 %) beside no change at all. In 99.95 % the channel
+whose tier moved is the channel that reported the presence change. The move itself is
+overwhelmingly one direction, electronic to phylogenetic at 70.82 %, and its commonest
+co-located cause is ``instrument:phylogenetic_release`` at 43.09 %.
+
+This is the measurement behind reading a tier move at a grain of its own: the cause is on
+another row of the same step, not missing.
+
 Usage: evidence_tier_moves.py <presence> <ontology history> <obo> <cut>
        <releases, comma separated> <slices>
 """
