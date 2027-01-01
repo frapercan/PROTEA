@@ -869,6 +869,22 @@ proteins at risk at each step's start and on the platform population, and names 
 blocks by the description-length rule (``protea.core.knowledge_presence.counts``). The
 discriminator gate of invariant 21 belongs to the laboratory stage's preflight, not here.
 
+The candidate rule of the acquisition half lives beside them
+(``protea.core.knowledge_presence.candidate_rule``): which absent (protein, GO term) cells a
+step offers, built from the state and the ontology at that step and from nothing later. Its
+arms are the promotion arm (the pair is present under another evidence code, on a protein
+truth already annotates), the parent arm (the protein holds a parent of the term) and the
+descendant arm, which is the parent arm with the endpoints of every edge of the axis swapped
+and so cannot drift from it. Nothing is fitted: the arms take a step's state and no label, and
+the gains enter only where the reach is measured. Whether an arm is carried is the same
+description-length rule that names the campaign blocks, priced over the arm's own cells
+against a draw matching its size alone, and the result reports the factor the price of a
+parameter would have to move by for the answer to change.
+
+.. automodule:: protea.core.knowledge_presence.candidate_rule
+   :members:
+   :show-inheritance:
+
 .. automodule:: protea.core.knowledge_presence.export_form
    :members:
    :show-inheritance:
