@@ -4,6 +4,17 @@
 
 ### Added
 
+- **The five research probes behind the observation records now live in the repository**
+  (`scripts/analysis/no_data_beside_another_channel.py`,
+  `committee_behind_a_retraction.py`, `evidence_tier_moves.py`,
+  `predict_a_reclassification.py`, `read_a_store_with_its_own_manifest.py`). They were
+  untracked files on one desktop, and they are the only path by which the figures ADR-D78 and
+  ADR-D79 quote can be re-derived. Three of them had the store paths and the cut written into
+  the source; all of that is now arguments, so the probes read whichever store they are given.
+  Each says in its own docstring which store, which releases and how many slices produced the
+  figures that reached a decision record, and the two whose original output was never written
+  to a file say so plainly instead of implying a log exists.
+
 - **A gate against the measure's name written beside a figure without saying which measure**
   (`scripts/check_measure_is_named.py`, wired into the lint workflow). Six measures share the
   name "Fmax" in these sources: the evaluator's grid maximum, its weighted variant, the
