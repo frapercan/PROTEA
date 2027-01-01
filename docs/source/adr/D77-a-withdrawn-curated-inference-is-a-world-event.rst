@@ -68,10 +68,23 @@ retraction losses** over releases 148, 175 and 205 on cut 211, six slices of 373
 * **After the withdrawal no channel holds the term at all in 92.21 %** of cases.
 
 The 10.61 % appears twice, independently: as the committee figure and as the
-truth-set transition. The two paths also reconcile with the built store, where
-withdrawals are 19.52 % of the training population's losses and ``unattributed+world``
-committees are 2.29 % of them, against 10.61 % x 19.52 % = 2.07 % here, three steps
-against eighty-five.
+truth-set transition. The built store agrees with both, but the two shares it gives are
+read at different grains and the word "of them" this record used for them was wrong.
+Withdrawals are **19.52 %** of the training population's losses: 17,565,553 curated
+retraction loss pairs that no rule explains, out of 89,970,088 loss pairs, at the channel
+grain over ``attribution_counts.parquet``. ``unattributed+world`` committees are
+**2.29 %**: 1,979,099 of 86,515,576 loss transitions, at the transition grain over
+``attribution_joint_counts.parquet``. The second is not a share of the first's
+denominator, so 10.61 % x 19.52 % = 2.07 % is not commensurable with 2.29 % and the
+0.22-point gap between them was read across a grain boundary. Brought to one denominator
+the gap is 0.13 points either way: 2.20 % against 2.07 % on loss pairs, or 2.29 % against
+10.61 % x 20.30 % = 2.15 % on loss transitions. Nor can the withdrawal set be named at the
+transition grain at all, because ``attribution_joint_counts.parquet`` carries no ``group``,
+``cause`` or ``primary_class`` column, so the two factors of that product cannot be brought
+to one grain in this store by any reading. What survives the correction is what the
+comparison was for: the direction and the order of magnitude, three steps against
+eighty-five. The arithmetic itself it cannot settle, and this record no longer claims it
+does.
 
 So the statement does **not** survive. It disappears, and in 86.8 % of cases no
 measurement had ever corroborated it.

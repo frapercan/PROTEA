@@ -16,6 +16,7 @@ from protea.core.observation_model.shares import (
     SharesRefused,
     channels_per_transition,
     classes_per_channel,
+    commensurable,
     families_per_transition,
     in_any_committee,
     tier_moves,
@@ -283,3 +284,58 @@ class TestAStatementGrainEventIsNotReadAsAChannelOne:
         assert found.by_name == {"statement": 11}
         stale = families_per_transition(joint, "at_risk", "evidence_upgrade", FAMILIES)
         assert stale.by_name == {"unattributed": 11}
+
+
+class TestAComparisonCannotCrossAGrainEither:
+    """ADR-D77 compared a channel-grain share with a transition-grain one.
+
+    ``__add__`` would have refused the sum. Nothing refused the product, so the record
+    published a 0.22-point gap that was 0.13 points once both shares were read on one
+    denominator. These pin the refusal the product case needed.
+    """
+
+    def test_it_refuses_two_readings_of_different_grains(self) -> None:
+        with pytest.raises(SharesRefused, match="different denominators"):
+            commensurable(_reading(grain="channel"), _reading(grain="transition"))
+
+    def test_it_refuses_two_readings_of_different_populations(self) -> None:
+        with pytest.raises(SharesRefused, match="different denominators"):
+            commensurable(_reading(), _reading(population="swissprot_same_sequence"))
+
+    def test_it_refuses_two_readings_of_different_units(self) -> None:
+        with pytest.raises(SharesRefused, match="different denominators"):
+            commensurable(_reading(), _reading(unit="pairs"))
+
+    def test_it_refuses_one_population_and_grain_whose_totals_differ(self) -> None:
+        """The same grain is not enough: one of the two may be a filtered reading."""
+        with pytest.raises(SharesRefused, match="one of them is filtered"):
+            commensurable(_reading(), _reading(total=7, by_name={"instrument": 7}))
+
+    def test_it_returns_nothing_when_the_comparison_is_sound(self) -> None:
+        assert commensurable(_reading(), _reading(by_name={"world": 10})) is None
+
+    def test_it_refuses_the_pair_the_decision_record_compared(self) -> None:
+        """The figures of ADR-D77, at the grains and totals the store actually holds."""
+        withdrawals = Reading(
+            population="at_risk",
+            grain="channel",
+            event="loss",
+            unit="pairs",
+            total=89_970_088,
+            by_name={"withdrawn": 17_565_553, "the rest": 89_970_088 - 17_565_553},
+        )
+        committees = Reading(
+            population="at_risk",
+            grain="transition",
+            event="loss",
+            unit="transitions",
+            total=86_515_576,
+            by_name={
+                "unattributed+world": 1_979_099,
+                "the rest": 86_515_576 - 1_979_099,
+            },
+        )
+        assert round(100 * withdrawals.share("withdrawn"), 2) == 19.52
+        assert round(100 * committees.share("unattributed+world"), 2) == 2.29
+        with pytest.raises(SharesRefused, match="different denominators"):
+            commensurable(withdrawals, committees)
