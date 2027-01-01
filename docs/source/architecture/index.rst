@@ -61,6 +61,13 @@ concern and links to the others where they intersect.
    reproduces their scores, and applied by the cross-fitting rule, natively and through
    the method runtime image.
 
+:doc:`observation-review`
+   Every figure the observation decision records quote, derived from a verified
+   store with its population, grain, denominator and filter, so a number can be
+   looked up instead of trusted; and the two confusions it guards against, the
+   two populations that are never summed and the two grains that are never
+   compared.
+
 :doc:`orchestration`
    How PROTEA relates to the rest of the working tree: the satellite
    repositories, the optional ``agent-farm`` orchestration system, and
@@ -145,6 +152,7 @@ The full ADR index lives at :doc:`/adr/index`.
    orchestration
    auth
    export-coordinator
+   observation-review
    decisions-in-force
    naming
    /adr/index
