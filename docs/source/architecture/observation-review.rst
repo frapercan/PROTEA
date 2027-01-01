@@ -68,13 +68,24 @@ value and the ``n`` beside it, both exact integers, so it is a convenience and n
 the figure.
 
 The classes are the store's own, from its manifest, and never the running code's.
-The record of the store below is the case that makes the difference concrete: it was
-built at revision ``4c732eee``, and the code has since gained two classes that store
-does not have, ``world:no_data_declared`` and ``world:no_data_withdrawn``. Read
-through today's vocabulary, those two would appear as absent from all twelve of its
-cells, which reads as "measured and found none" when the truth is that the code which
-built it had no such class. The record instead names, in ``store``, which classes only
-one side has and whether the two agree at all.
+The store below, ``ed8b0263``, was built at revision ``3a0db0f1`` and reports
+``primary_classes_are_the_running_codes`` true, with nothing either side alone holds,
+so the distinction costs it nothing. The store it replaced is the case that makes the
+difference concrete, and it is why the field exists: ``af2ce3b0`` was built at revision
+``4c732eee``, before the code gained ``world:no_data_declared`` and
+``world:no_data_withdrawn``. Read through today's vocabulary those two appeared as
+absent from all twelve of its cells, which reads as "measured and found none" when the
+truth is that the code which built it had no such class. The record names, in
+``store``, which classes only one side has and whether the two agree at all, so a
+reader never has to know which case they are holding.
+
+What the two stores show side by side is worth more than either alone. At cut 211 on
+the training population's ``cut_axis`` frame, both record ``n`` = 77,664,340 channel
+verdicts, the same number to the unit. What moved is how they are named: 56,604
+``unattributed`` verdicts in ``af2ce3b0`` are 14,799 ``world:no_data_declared``, 33,239
+``world:no_data_withdrawn`` and 8,566 still ``unattributed`` in ``ed8b0263``, and the
+three sum to the 56,604 exactly. The rebuild reclassified; it neither added an event
+nor lost one.
 
 The record's per-class counts are cut one key finer than the build's own per-instance
 log line, which pools the two frames. Neither function calls the other, so pooling

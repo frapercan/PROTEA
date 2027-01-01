@@ -66,9 +66,9 @@
      "share_of_channel_verdicts": 0.1012569280122357
     },
     "unattributed": {
-     "channel_verdicts": 29417,
-     "proteins": 29202,
-     "share_of_channel_verdicts": 0.0007449525897706869
+     "channel_verdicts": 1122,
+     "proteins": 973,
+     "share_of_channel_verdicts": 2.84133938104739e-05
     },
     "unresolved": {
      "channel_verdicts": 482030,
@@ -89,6 +89,16 @@
      "channel_verdicts": 2246886,
      "proteins": 193314,
      "share_of_channel_verdicts": 0.05689987233978651
+    },
+    "world:no_data_declared": {
+     "channel_verdicts": 9269,
+     "proteins": 9269,
+     "share_of_channel_verdicts": 0.00023472704744142834
+    },
+    "world:no_data_withdrawn": {
+     "channel_verdicts": 19026,
+     "proteins": 18960,
+     "share_of_channel_verdicts": 0.0004818121485187847
     },
     "world:propagated": {
      "channel_verdicts": 2498405,
@@ -177,9 +187,9 @@
      "share_of_channel_verdicts": 0.12614566167244198
     },
     "unattributed": {
-     "channel_verdicts": 20913,
-     "proteins": 20828,
-     "share_of_channel_verdicts": 0.0009227907065405091
+     "channel_verdicts": 629,
+     "proteins": 545,
+     "share_of_channel_verdicts": 2.775476279892795e-05
     },
     "world:entry_curation": {
      "channel_verdicts": 1351508,
@@ -195,6 +205,16 @@
      "channel_verdicts": 1485800,
      "proteins": 126310,
      "share_of_channel_verdicts": 0.06556125050341359
+    },
+    "world:no_data_declared": {
+     "channel_verdicts": 7663,
+     "proteins": 7663,
+     "share_of_channel_verdicts": 0.00033813155378089807
+    },
+    "world:no_data_withdrawn": {
+     "channel_verdicts": 12621,
+     "proteins": 12620,
+     "share_of_channel_verdicts": 0.0005569043899606831
     },
     "world:propagated": {
      "channel_verdicts": 941283,
@@ -239,6 +259,8 @@
     "world:new_assertion",
     "world:negation",
     "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
     "unresolved",
     "unattributed"
    ],
@@ -321,9 +343,9 @@
      "share_of_channel_verdicts": 0.1001969018035375
     },
     "unattributed": {
-     "channel_verdicts": 40348,
-     "proteins": 39289,
-     "share_of_channel_verdicts": 0.0007370847221416392
+     "channel_verdicts": 2959,
+     "proteins": 1965,
+     "share_of_channel_verdicts": 5.405555895749753e-05
     },
     "unresolved": {
      "channel_verdicts": 635990,
@@ -344,6 +366,16 @@
      "channel_verdicts": 3652403,
      "proteins": 271896,
      "share_of_channel_verdicts": 0.06672277313384281
+    },
+    "world:no_data_declared": {
+     "channel_verdicts": 12091,
+     "proteins": 12091,
+     "share_of_channel_verdicts": 0.0002208806229655636
+    },
+    "world:no_data_withdrawn": {
+     "channel_verdicts": 25298,
+     "proteins": 25233,
+     "share_of_channel_verdicts": 0.0004621485402185781
     },
     "world:propagated": {
      "channel_verdicts": 2883724,
@@ -432,9 +464,9 @@
      "share_of_channel_verdicts": 0.1179771190827876
     },
     "unattributed": {
-     "channel_verdicts": 29854,
-     "proteins": 29073,
-     "share_of_channel_verdicts": 0.0008725285578912645
+     "channel_verdicts": 2047,
+     "proteins": 1267,
+     "share_of_channel_verdicts": 5.982668848406975e-05
     },
     "world:entry_curation": {
      "channel_verdicts": 1644215,
@@ -450,6 +482,16 @@
      "channel_verdicts": 2498972,
      "proteins": 188456,
      "share_of_channel_verdicts": 0.07303625763283476
+    },
+    "world:no_data_declared": {
+     "channel_verdicts": 10190,
+     "proteins": 10190,
+     "share_of_channel_verdicts": 0.00029781824897541314
+    },
+    "world:no_data_withdrawn": {
+     "channel_verdicts": 17617,
+     "proteins": 17616,
+     "share_of_channel_verdicts": 0.0005148836204317815
     },
     "world:propagated": {
      "channel_verdicts": 1280115,
@@ -494,6 +536,8 @@
     "world:new_assertion",
     "world:negation",
     "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
     "unresolved",
     "unattributed"
    ],
@@ -576,9 +620,9 @@
      "share_of_channel_verdicts": 0.10350303858547359
     },
     "unattributed": {
-     "channel_verdicts": 46222,
-     "proteins": 44612,
-     "share_of_channel_verdicts": 0.0006804163308280709
+     "channel_verdicts": 4456,
+     "proteins": 2911,
+     "share_of_channel_verdicts": 6.559506663861113e-05
     },
     "unresolved": {
      "channel_verdicts": 665983,
@@ -599,6 +643,16 @@
      "channel_verdicts": 4524043,
      "proteins": 333847,
      "share_of_channel_verdicts": 0.06659670153970876
+    },
+    "world:no_data_declared": {
+     "channel_verdicts": 13073,
+     "proteins": 13073,
+     "share_of_channel_verdicts": 0.00019244261808046753
+    },
+    "world:no_data_withdrawn": {
+     "channel_verdicts": 28693,
+     "proteins": 28628,
+     "share_of_channel_verdicts": 0.0004223786461089922
     },
     "world:propagated": {
      "channel_verdicts": 4894421,
@@ -687,9 +741,9 @@
      "share_of_channel_verdicts": 0.11581231623810903
     },
     "unattributed": {
-     "channel_verdicts": 34362,
-     "proteins": 33095,
-     "share_of_channel_verdicts": 0.0007629977235080726
+     "channel_verdicts": 3268,
+     "proteins": 2002,
+     "share_of_channel_verdicts": 7.256494268157794e-05
     },
     "world:entry_curation": {
      "channel_verdicts": 1561992,
@@ -705,6 +759,16 @@
      "channel_verdicts": 3104810,
      "proteins": 234787,
      "share_of_channel_verdicts": 0.06894135853341188
+    },
+    "world:no_data_declared": {
+     "channel_verdicts": 10989,
+     "proteins": 10989,
+     "share_of_channel_verdicts": 0.0002440073914099939
+    },
+    "world:no_data_withdrawn": {
+     "channel_verdicts": 20105,
+     "proteins": 20104,
+     "share_of_channel_verdicts": 0.0004464253894165008
     },
     "world:propagated": {
      "channel_verdicts": 2791677,
@@ -749,6 +813,8 @@
     "world:new_assertion",
     "world:negation",
     "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
     "unresolved",
     "unattributed"
    ],
@@ -831,9 +897,9 @@
      "share_of_channel_verdicts": 0.1006213276260379
     },
     "unattributed": {
-     "channel_verdicts": 56604,
-     "proteins": 53745,
-     "share_of_channel_verdicts": 0.0007288287005336039
+     "channel_verdicts": 8566,
+     "proteins": 5770,
+     "share_of_channel_verdicts": 0.00011029514961435326
     },
     "unresolved": {
      "channel_verdicts": 977368,
@@ -854,6 +920,16 @@
      "channel_verdicts": 5035820,
      "proteins": 405467,
      "share_of_channel_verdicts": 0.06484082656210044
+    },
+    "world:no_data_declared": {
+     "channel_verdicts": 14799,
+     "proteins": 14799,
+     "share_of_channel_verdicts": 0.00019055077272271933
+    },
+    "world:no_data_withdrawn": {
+     "channel_verdicts": 33239,
+     "proteins": 33176,
+     "share_of_channel_verdicts": 0.0004279827781965314
     },
     "world:propagated": {
      "channel_verdicts": 6341026,
@@ -942,9 +1018,9 @@
      "share_of_channel_verdicts": 0.11237308807738486
     },
     "unattributed": {
-     "channel_verdicts": 42115,
-     "proteins": 40015,
-     "share_of_channel_verdicts": 0.0008083506935673903
+     "channel_verdicts": 6354,
+     "proteins": 4255,
+     "share_of_channel_verdicts": 0.00012195797950676001
     },
     "world:entry_curation": {
      "channel_verdicts": 1807624,
@@ -960,6 +1036,16 @@
      "channel_verdicts": 3523139,
      "proteins": 291832,
      "share_of_channel_verdicts": 0.06762274377737912
+    },
+    "world:no_data_declared": {
+     "channel_verdicts": 12446,
+     "proteins": 12446,
+     "share_of_channel_verdicts": 0.00023888715973263065
+    },
+    "world:no_data_withdrawn": {
+     "channel_verdicts": 23315,
+     "proteins": 23314,
+     "share_of_channel_verdicts": 0.00044750555432799963
     },
     "world:propagated": {
      "channel_verdicts": 3823809,
@@ -1004,6 +1090,8 @@
     "world:new_assertion",
     "world:negation",
     "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
     "unresolved",
     "unattributed"
    ],
@@ -1076,7 +1164,7 @@
       120
      ]
     ],
-    "review_cells": 248,
+    "review_cells": 165,
     "rule_order_effect_cells": 16,
     "rule_order_effect_pairs": 1131904,
     "seams": {
@@ -1086,7 +1174,7 @@
      "unabsorbed": 9
     },
     "steps": 42,
-    "unattributed_pairs": 29417,
+    "unattributed_pairs": 1122,
     "unresolved_pairs": 482030
    },
    "177": {
@@ -1111,7 +1199,7 @@
       166
      ]
     ],
-    "review_cells": 359,
+    "review_cells": 244,
     "rule_order_effect_cells": 18,
     "rule_order_effect_pairs": 1921259,
     "seams": {
@@ -1121,7 +1209,7 @@
      "unabsorbed": 14
     },
     "steps": 59,
-    "unattributed_pairs": 40348,
+    "unattributed_pairs": 2959,
     "unresolved_pairs": 635990
    },
    "194": {
@@ -1146,7 +1234,7 @@
       166
      ]
     ],
-    "review_cells": 454,
+    "review_cells": 313,
     "rule_order_effect_cells": 19,
     "rule_order_effect_pairs": 2735875,
     "seams": {
@@ -1156,7 +1244,7 @@
      "unabsorbed": 14
     },
     "steps": 73,
-    "unattributed_pairs": 46222,
+    "unattributed_pairs": 4456,
     "unresolved_pairs": 665983
    },
    "211": {
@@ -1181,7 +1269,7 @@
       166
      ]
     ],
-    "review_cells": 539,
+    "review_cells": 378,
     "rule_order_effect_cells": 19,
     "rule_order_effect_pairs": 3732618,
     "seams": {
@@ -1191,24 +1279,21 @@
      "unabsorbed": 16
     },
     "steps": 85,
-    "unattributed_pairs": 56604,
+    "unattributed_pairs": 8566,
     "unresolved_pairs": 977368
    }
   },
   "rule_order_effect_pairs_is": "the pairs whose first matching rule was not their only matching rule, summed over the cells. It counts channel verdicts, like every pair count from the attribution table, and a pair is counted once per further rule that also matched it, so it is an upper bound on how many verdicts the rule order decided, not a count of them."
  },
  "store": {
-  "folder": "af2ce3b0218ccfc15ede52342a95be61cdf94cce7da56666bd9977057d547fcc",
+  "folder": "ed8b0263ed76bb587fce2ec6f548ef2ea303ee886353452265725d06129d373a",
   "format": 1,
-  "manifest_sha256": "af2ce3b0218ccfc15ede52342a95be61cdf94cce7da56666bd9977057d547fcc",
+  "manifest_sha256": "ed8b0263ed76bb587fce2ec6f548ef2ea303ee886353452265725d06129d373a",
   "mark": 211,
-  "primary_classes_are_the_running_codes": false,
-  "primary_classes_only_the_code_has": [
-   "world:no_data_declared",
-   "world:no_data_withdrawn"
-  ],
+  "primary_classes_are_the_running_codes": true,
+  "primary_classes_only_the_code_has": [],
   "primary_classes_only_the_store_has": [],
-  "revision": "4c732eeedbb40b18e8b03cc808fd4b4dcfa3b0bc",
+  "revision": "3a0db0f18c992308612b016e91685cc227df0b6e",
   "status": "complete"
  },
  "transition_cells": [

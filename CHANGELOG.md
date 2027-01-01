@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Changed
+
+- **The published observation review now comes from the rebuilt store, whose vocabulary is
+  the running code's** (`docs/source/_data/observation-review-211.json`, the page
+  `docs/source/architecture/observation-review.rst`). The 27-hour rebuild finished with
+  exit status 0 and its store, `ed8b0263` at revision `3a0db0f1`, was loaded rather than
+  rebuilt: the builder closure was verified byte for byte against the running revision
+  before the deploy moved, so invariant 28 accepted it. The record it writes reports
+  `primary_classes_are_the_running_codes` true, with nothing either side alone holds, where
+  the store it replaces reported false and lacked the two no-data classes. The page keeps
+  that earlier store as the worked example, named as history rather than as the data below
+  it, and now also carries what the two show side by side: at cut 211 on the training
+  population both record the same 77,664,340 channel verdicts to the unit, and the 56,604
+  `unattributed` of the old store are 14,799 `world:no_data_declared`, 33,239
+  `world:no_data_withdrawn` and 8,566 still `unattributed` in the new one, summing to the
+  56,604 exactly. The rebuild reclassified; it neither added an event nor lost one. The
+  cell the page quotes for an unrounded share, 13 `instrument:identity` verdicts of
+  22,662,777, is unchanged in the new store and was rechecked rather than assumed.
+
 ### Fixed
 
 - **ADR-D77 compared two shares that are not shares of one denominator, and the reader that
