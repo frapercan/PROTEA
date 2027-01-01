@@ -1188,6 +1188,10 @@ the truth, and the evidence group stays a signal.
    :members:
    :show-inheritance:
 
+.. automodule:: protea.core.observation_model.review_record
+   :members:
+   :show-inheritance:
+
 .. automodule:: protea.core.operations.attribute_knowledge_transitions
    :members:
    :show-inheritance:

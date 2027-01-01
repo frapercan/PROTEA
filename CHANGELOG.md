@@ -4,6 +4,33 @@
 
 ### Added
 
+- **A store now writes its own review record, so a quoted number can be looked up rather than
+  trusted** (`protea.core.observation_model.review_record`, the page
+  `docs/source/architecture/observation-review.rst`, the data
+  `docs/source/_data/observation-review-211.json`). Every figure the observation decision
+  records quote is a count of something, on one population, at one grain, out of one
+  denominator, under one filter; quoted alone it carries the first and drops the other four.
+  The record carries all five, derived from a store whose every file is verified to hash as
+  its manifest records before a byte is read, and it names the store, the two stores that
+  store read and the revision that built it. It guards the two confusions that are invisible
+  in a bare figure: the two populations, which are not nested and are never summed, and the
+  two grains, `attribution_counts.parquet` counting one channel verdict per row and
+  `attribution_joint_counts.parquet` one transition, so a share from one is not a share from
+  the other. It also declares that the own-axis frame is observed on the training population
+  alone, so the absence of those cells is read as the store's and not the record's. A class
+  with no verdicts in a cell is named absent rather than dropped, a share of nothing is `null`
+  rather than `0.0`, and no share is rounded, because rounding to four places turns the
+  thirteen `instrument:identity` verdicts of a cell of 22,662,777 into `0.0`. The record's
+  counts are cut one key finer than the build's own per-instance line, which pools the two
+  frames; neither function calls the other, and a test asserts that pooling the record's
+  frames lands exactly on the build's numbers. The classes are the store's own, from its
+  manifest, and never the running code's: the current declared store was built before the two
+  `world:no_data_*` classes existed, and read through today's vocabulary those two would have
+  appeared as absent from all twelve of its cells, which reads as measured and found none. The
+  record names instead which classes only one side has. Checked against that store, it
+  reproduces the running build's independently reported protein-step counts for two instances,
+  26,330,845 and 37,056,210, from a different store at a different revision.
+
 - **The five research probes behind the observation records now live in the repository**
   (`scripts/analysis/no_data_beside_another_channel.py`,
   `committee_behind_a_retraction.py`, `evidence_tier_moves.py`,
