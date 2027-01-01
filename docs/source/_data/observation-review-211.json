@@ -2,134 +2,132 @@
  "channel_verdict_cells": [
   {
    "absent_classes": [
+    "statement:tier_move",
     "instrument:ontology"
    ],
    "by_primary_class": {
     "censored": {
      "channel_verdicts": 2539350,
      "proteins": 155290,
-     "share_of_channel_verdicts": 0.06430619569752843
+     "share_of_channel_verdicts": 0.0715512560840123
     },
     "instrument:format": {
      "channel_verdicts": 19659,
      "proteins": 16990,
-     "share_of_channel_verdicts": 0.0004978421648129291
+     "share_of_channel_verdicts": 0.0005539315743617847
     },
     "instrument:identity": {
      "channel_verdicts": 123676,
      "proteins": 9750,
-     "share_of_channel_verdicts": 0.003131956232534911
+     "share_of_channel_verdicts": 0.0034848182201926894
     },
     "instrument:mapping": {
      "channel_verdicts": 9095229,
      "proteins": 969268,
-     "share_of_channel_verdicts": 0.2303264914201807
+     "share_of_channel_verdicts": 0.2562762357775554
     },
     "instrument:ontology_inference": {
      "channel_verdicts": 70193,
      "proteins": 6448,
-     "share_of_channel_verdicts": 0.0017775591370219202
+     "share_of_channel_verdicts": 0.001977827915925365
     },
     "instrument:ontology_rule": {
      "channel_verdicts": 56879,
      "proteins": 7553,
-     "share_of_channel_verdicts": 0.0014403969933564572
+     "share_of_channel_verdicts": 0.0016026793844103949
     },
     "instrument:orthology_pipeline": {
      "channel_verdicts": 4034318,
      "proteins": 142970,
-     "share_of_channel_verdicts": 0.10216458653358595
+     "share_of_channel_verdicts": 0.11367496420042152
     },
     "instrument:phylogenetic_release": {
      "channel_verdicts": 5728030,
      "proteins": 341791,
-     "share_of_channel_verdicts": 0.1450559466561576
+     "share_of_channel_verdicts": 0.161398681310928
     },
     "instrument:recoding": {
      "channel_verdicts": 444017,
      "proteins": 392653,
-     "share_of_channel_verdicts": 0.011244233404229224
+     "share_of_channel_verdicts": 0.012511065458741368
     },
     "instrument:scope": {
      "channel_verdicts": 30598,
      "proteins": 1845,
-     "share_of_channel_verdicts": 0.0007748600925248488
+     "share_of_channel_verdicts": 0.0008621597391689246
     },
     "instrument:signature_release": {
      "channel_verdicts": 540942,
      "proteins": 63755,
-     "share_of_channel_verdicts": 0.013698750512143826
-    },
-    "statement:tier_move": {
-     "channel_verdicts": 3998476,
-     "proteins": 435420,
-     "share_of_channel_verdicts": 0.1012569280122357
+     "share_of_channel_verdicts": 0.015242120845333563
     },
     "unattributed": {
      "channel_verdicts": 1122,
      "proteins": 973,
-     "share_of_channel_verdicts": 2.84133938104739e-05
+     "share_of_channel_verdicts": 3.161459008260453e-05
     },
     "unresolved": {
      "channel_verdicts": 482030,
      "proteins": 60009,
-     "share_of_channel_verdicts": 0.012206870069931135
+     "share_of_channel_verdicts": 0.013582157627021266
     },
     "world:entry_curation": {
      "channel_verdicts": 1557940,
      "proteins": 198865,
-     "share_of_channel_verdicts": 0.039453086232700274
+     "share_of_channel_verdicts": 0.04389806994054626
     },
     "world:negation": {
      "channel_verdicts": 1595,
      "proteins": 271,
-     "share_of_channel_verdicts": 4.0391589240379566e-05
+     "share_of_channel_verdicts": 4.4942309431153495e-05
     },
     "world:new_assertion": {
      "channel_verdicts": 2246886,
      "proteins": 193314,
-     "share_of_channel_verdicts": 0.05689987233978651
+     "share_of_channel_verdicts": 0.06331049897713276
     },
     "world:no_data_declared": {
      "channel_verdicts": 9269,
      "proteins": 9269,
-     "share_of_channel_verdicts": 0.00023472704744142834
+     "share_of_channel_verdicts": 0.00026117258063784434
     },
     "world:no_data_withdrawn": {
      "channel_verdicts": 19026,
      "proteins": 18960,
-     "share_of_channel_verdicts": 0.0004818121485187847
+     "share_of_channel_verdicts": 0.000536095535571866
     },
     "world:propagated": {
      "channel_verdicts": 2498405,
      "proteins": 117817,
-     "share_of_channel_verdicts": 0.06326930941448934
+     "share_of_channel_verdicts": 0.07039754896196931
     },
     "world:retraction": {
      "channel_verdicts": 2604453,
      "proteins": 162962,
-     "share_of_channel_verdicts": 0.06595485628330676
+     "share_of_channel_verdicts": 0.07338566308770911
     },
     "world:sequence_change": {
      "channel_verdicts": 403,
      "proteins": 57,
-     "share_of_channel_verdicts": 1.0205523801801232e-05
+     "share_of_channel_verdicts": 1.1355329592949755e-05
     },
     "world:withdrawn_inference": {
      "channel_verdicts": 3385923,
      "proteins": 166418,
-     "share_of_channel_verdicts": 0.08574470910066062
+     "share_of_channel_verdicts": 0.09540514054925363
     }
    },
    "counts": "channel verdicts",
    "frame": "cut_axis",
+   "grain": "channel",
    "instance": 160,
-   "n": 39488419,
+   "n": 35489943,
    "population": "at_risk"
   },
   {
    "absent_classes": [
     "censored",
+    "statement:tier_move",
     "instrument:ontology",
     "instrument:scope",
     "world:sequence_change",
@@ -139,103 +137,99 @@
     "instrument:format": {
      "channel_verdicts": 16430,
      "proteins": 14061,
-     "share_of_channel_verdicts": 0.0007249773494219177
+     "share_of_channel_verdicts": 0.0008296318020339967
     },
     "instrument:identity": {
      "channel_verdicts": 13,
      "proteins": 2,
-     "share_of_channel_verdicts": 5.736278479905618e-07
+     "share_of_channel_verdicts": 6.564341708120484e-07
     },
     "instrument:mapping": {
      "channel_verdicts": 7580647,
      "proteins": 828001,
-     "share_of_channel_verdicts": 0.334497709614316
+     "share_of_channel_verdicts": 0.3827842867433725
     },
     "instrument:ontology_inference": {
      "channel_verdicts": 50989,
      "proteins": 4779,
-     "share_of_channel_verdicts": 0.002249900795476212
+     "share_of_channel_verdicts": 0.002574686302733503
     },
     "instrument:ontology_rule": {
      "channel_verdicts": 39066,
      "proteins": 4871,
-     "share_of_channel_verdicts": 0.0017237958084307145
+     "share_of_channel_verdicts": 0.001972635178226422
     },
     "instrument:orthology_pipeline": {
      "channel_verdicts": 2604800,
      "proteins": 99255,
-     "share_of_channel_verdicts": 0.1149373706496781
+     "share_of_channel_verdicts": 0.131529209856248
     },
     "instrument:phylogenetic_release": {
      "channel_verdicts": 3571875,
      "proteins": 213462,
-     "share_of_channel_verdicts": 0.15760976688779138
+     "share_of_channel_verdicts": 0.18036160029763734
     },
     "instrument:recoding": {
      "channel_verdicts": 386334,
      "proteins": 340558,
-     "share_of_channel_verdicts": 0.017047072386583515
+     "share_of_channel_verdicts": 0.019507910688192458
     },
     "instrument:signature_release": {
      "channel_verdicts": 540942,
      "proteins": 63755,
-     "share_of_channel_verdicts": 0.02386918425751619
-    },
-    "statement:tier_move": {
-     "channel_verdicts": 2858811,
-     "proteins": 307367,
-     "share_of_channel_verdicts": 0.12614566167244198
+     "share_of_channel_verdicts": 0.02731483178672393
     },
     "unattributed": {
      "channel_verdicts": 629,
      "proteins": 545,
-     "share_of_channel_verdicts": 2.775476279892795e-05
+     "share_of_channel_verdicts": 3.176131488005988e-05
     },
     "world:entry_curation": {
      "channel_verdicts": 1351508,
      "proteins": 185410,
-     "share_of_channel_verdicts": 0.05963558658323294
+     "share_of_channel_verdicts": 0.06824431025583462
     },
     "world:negation": {
      "channel_verdicts": 1194,
      "proteins": 197,
-     "share_of_channel_verdicts": 5.268551157697929e-05
+     "share_of_channel_verdicts": 6.0290953842275835e-05
     },
     "world:new_assertion": {
      "channel_verdicts": 1485800,
      "proteins": 126310,
-     "share_of_channel_verdicts": 0.06556125050341359
+     "share_of_channel_verdicts": 0.0750253762301955
     },
     "world:no_data_declared": {
      "channel_verdicts": 7663,
      "proteins": 7663,
-     "share_of_channel_verdicts": 0.00033813155378089807
+     "share_of_channel_verdicts": 0.0003869426962255944
     },
     "world:no_data_withdrawn": {
      "channel_verdicts": 12621,
      "proteins": 12620,
-     "share_of_channel_verdicts": 0.0005569043899606831
+     "share_of_channel_verdicts": 0.0006372965899860664
     },
     "world:propagated": {
      "channel_verdicts": 941283,
      "proteins": 53201,
-     "share_of_channel_verdicts": 0.0415343185877
+     "share_of_channel_verdicts": 0.04753002504649826
     },
     "world:retraction": {
      "channel_verdicts": 474698,
      "proteins": 48098,
-     "share_of_channel_verdicts": 0.020946153245032594
+     "share_of_channel_verdicts": 0.0239698452320106
     },
     "world:withdrawn_inference": {
      "channel_verdicts": 737474,
      "proteins": 42317,
-     "share_of_channel_verdicts": 0.032541201812999354
+     "share_of_channel_verdicts": 0.03723870259118805
     }
    },
    "counts": "channel verdicts",
    "frame": "cut_axis",
+   "grain": "channel",
    "instance": 160,
-   "n": 22662777,
+   "n": 19803966,
    "population": "swissprot_same_sequence"
   },
   {
@@ -273,140 +267,139 @@
    },
    "counts": "channel verdicts",
    "frame": "own_axis",
+   "grain": "channel",
    "instance": 160,
    "n": 471512,
    "population": "at_risk"
   },
   {
    "absent_classes": [
+    "statement:tier_move",
     "instrument:ontology"
    ],
    "by_primary_class": {
     "censored": {
      "channel_verdicts": 3286020,
      "proteins": 204195,
-     "share_of_channel_verdicts": 0.0600296207656357
+     "share_of_channel_verdicts": 0.06671417434098328
     },
     "instrument:format": {
      "channel_verdicts": 19869,
      "proteins": 17199,
-     "share_of_channel_verdicts": 0.00036297056469297684
+     "share_of_channel_verdicts": 0.0004033888807679189
     },
     "instrument:identity": {
      "channel_verdicts": 159441,
      "proteins": 12626,
-     "share_of_channel_verdicts": 0.0029126976599332085
+     "share_of_channel_verdicts": 0.00323703893193003
     },
     "instrument:mapping": {
      "channel_verdicts": 11672000,
      "proteins": 1259191,
-     "share_of_channel_verdicts": 0.2132262535153468
+     "share_of_channel_verdicts": 0.23696990368529616
     },
     "instrument:ontology_inference": {
      "channel_verdicts": 252047,
      "proteins": 27526,
-     "share_of_channel_verdicts": 0.004604441185725036
+     "share_of_channel_verdicts": 0.0051171652942227416
     },
     "instrument:ontology_rule": {
      "channel_verdicts": 96452,
      "proteins": 18115,
-     "share_of_channel_verdicts": 0.0017620029647071821
+     "share_of_channel_verdicts": 0.0019582094885413114
     },
     "instrument:orthology_pipeline": {
      "channel_verdicts": 5530171,
      "proteins": 193789,
-     "share_of_channel_verdicts": 0.10102618605459382
+     "share_of_channel_verdicts": 0.1122758815312901
     },
     "instrument:phylogenetic_release": {
      "channel_verdicts": 7010185,
      "proteins": 432756,
-     "share_of_channel_verdicts": 0.1280633553803531
+     "share_of_channel_verdicts": 0.1423237546492553
     },
     "instrument:recoding": {
      "channel_verdicts": 1067904,
      "proteins": 891535,
-     "share_of_channel_verdicts": 0.01950866766912722
+     "share_of_channel_verdicts": 0.02168104078351118
     },
     "instrument:scope": {
      "channel_verdicts": 29916,
      "proteins": 1844,
-     "share_of_channel_verdicts": 0.0005465110178345712
+     "share_of_channel_verdicts": 0.0006073673439555621
     },
     "instrument:signature_release": {
      "channel_verdicts": 3384541,
      "proteins": 396808,
-     "share_of_channel_verdicts": 0.06182942060478799
-    },
-    "statement:tier_move": {
-     "channel_verdicts": 5484776,
-     "proteins": 582708,
-     "share_of_channel_verdicts": 0.1001969018035375
+     "share_of_channel_verdicts": 0.06871438954668746
     },
     "unattributed": {
      "channel_verdicts": 2959,
      "proteins": 1965,
-     "share_of_channel_verdicts": 5.405555895749753e-05
+     "share_of_channel_verdicts": 6.007487534311098e-05
     },
     "unresolved": {
      "channel_verdicts": 635990,
      "proteins": 77673,
-     "share_of_channel_verdicts": 0.01161838287981712
+     "share_of_channel_verdicts": 0.012912139225909143
     },
     "world:entry_curation": {
      "channel_verdicts": 1903655,
      "proteins": 247769,
-     "share_of_channel_verdicts": 0.03477632142184352
+     "share_of_channel_verdicts": 0.038648812714190586
     },
     "world:negation": {
      "channel_verdicts": 2233,
      "proteins": 353,
-     "share_of_channel_verdicts": 4.079285675974721e-05
+     "share_of_channel_verdicts": 4.5335314850005685e-05
     },
     "world:new_assertion": {
      "channel_verdicts": 3652403,
      "proteins": 271896,
-     "share_of_channel_verdicts": 0.06672277313384281
+     "share_of_channel_verdicts": 0.07415263769104583
     },
     "world:no_data_declared": {
      "channel_verdicts": 12091,
      "proteins": 12091,
-     "share_of_channel_verdicts": 0.0002208806229655636
+     "share_of_channel_verdicts": 0.0002454766197274603
     },
     "world:no_data_withdrawn": {
      "channel_verdicts": 25298,
      "proteins": 25233,
-     "share_of_channel_verdicts": 0.0004621485402185781
+     "share_of_channel_verdicts": 0.0005136107456674625
     },
     "world:propagated": {
      "channel_verdicts": 2883724,
      "proteins": 153717,
-     "share_of_channel_verdicts": 0.052680403075076244
+     "share_of_channel_verdicts": 0.058546590004710165
     },
     "world:retraction": {
      "channel_verdicts": 2870384,
      "proteins": 192421,
-     "share_of_channel_verdicts": 0.052436705489238795
+     "share_of_channel_verdicts": 0.05827575565625558
     },
     "world:sequence_change": {
      "channel_verdicts": 1090,
      "proteins": 132,
-     "share_of_channel_verdicts": 1.991232148147087e-05
+     "share_of_channel_verdicts": 2.212964316457958e-05
     },
     "world:withdrawn_inference": {
      "channel_verdicts": 4756827,
      "proteins": 223804,
-     "share_of_channel_verdicts": 0.08689859491352353
+     "share_of_channel_verdicts": 0.09657512303269503
     }
    },
    "counts": "channel verdicts",
    "frame": "cut_axis",
+   "grain": "channel",
    "instance": 177,
-   "n": 54739976,
+   "n": 49255200,
    "population": "at_risk"
   },
   {
    "absent_classes": [
     "censored",
+    "statement:tier_move",
     "instrument:ontology",
     "instrument:scope",
     "world:sequence_change",
@@ -416,103 +409,99 @@
     "instrument:format": {
      "channel_verdicts": 16557,
      "proteins": 14187,
-     "share_of_channel_verdicts": 0.0004839035081732989
+     "share_of_channel_verdicts": 0.0005486292007187947
     },
     "instrument:identity": {
      "channel_verdicts": 10,
      "proteins": 3,
-     "share_of_channel_verdicts": 2.9226520998568514e-07
+     "share_of_channel_verdicts": 3.3135785511795296e-07
     },
     "instrument:mapping": {
      "channel_verdicts": 9748528,
      "proteins": 1075444,
-     "share_of_channel_verdicts": 0.2849155582971331
+     "share_of_channel_verdicts": 0.32302513286373075
     },
     "instrument:ontology_inference": {
      "channel_verdicts": 205048,
      "proteins": 22733,
-     "share_of_channel_verdicts": 0.005992839677714476
+     "share_of_channel_verdicts": 0.006794426547622602
     },
     "instrument:ontology_rule": {
      "channel_verdicts": 63521,
      "proteins": 13088,
-     "share_of_channel_verdicts": 0.0018564978403500705
+     "share_of_channel_verdicts": 0.002104818231494749
     },
     "instrument:orthology_pipeline": {
      "channel_verdicts": 3761382,
      "proteins": 140906,
-     "share_of_channel_verdicts": 0.10993211000663763
+     "share_of_channel_verdicts": 0.12463634717992761
     },
     "instrument:phylogenetic_release": {
      "channel_verdicts": 4664352,
      "proteins": 288897,
-     "share_of_channel_verdicts": 0.13632278167271505
+     "share_of_channel_verdicts": 0.1545569674235134
     },
     "instrument:recoding": {
      "channel_verdicts": 986926,
      "proteins": 820214,
-     "share_of_channel_verdicts": 0.02884441346303323
+     "share_of_channel_verdicts": 0.032702568252014085
     },
     "instrument:signature_release": {
      "channel_verdicts": 3384541,
      "proteins": 396808,
-     "share_of_channel_verdicts": 0.09891835860701607
-    },
-    "statement:tier_move": {
-     "channel_verdicts": 4036646,
-     "proteins": 430881,
-     "share_of_channel_verdicts": 0.1179771190827876
+     "share_of_channel_verdicts": 0.11214942463187716
     },
     "unattributed": {
      "channel_verdicts": 2047,
      "proteins": 1267,
-     "share_of_channel_verdicts": 5.982668848406975e-05
+     "share_of_channel_verdicts": 6.782895294264498e-05
     },
     "world:entry_curation": {
      "channel_verdicts": 1644215,
      "proteins": 230382,
-     "share_of_channel_verdicts": 0.04805468422366133
+     "share_of_channel_verdicts": 0.0544823555752765
     },
     "world:negation": {
      "channel_verdicts": 1831,
      "proteins": 274,
-     "share_of_channel_verdicts": 5.351375994837895e-05
+     "share_of_channel_verdicts": 6.0671623272097184e-05
     },
     "world:new_assertion": {
      "channel_verdicts": 2498972,
      "proteins": 188456,
-     "share_of_channel_verdicts": 0.07303625763283476
+     "share_of_channel_verdicts": 0.08280540019198211
     },
     "world:no_data_declared": {
      "channel_verdicts": 10190,
      "proteins": 10190,
-     "share_of_channel_verdicts": 0.00029781824897541314
+     "share_of_channel_verdicts": 0.00033765365436519407
     },
     "world:no_data_withdrawn": {
      "channel_verdicts": 17617,
      "proteins": 17616,
-     "share_of_channel_verdicts": 0.0005148836204317815
+     "share_of_channel_verdicts": 0.0005837531333612977
     },
     "world:propagated": {
      "channel_verdicts": 1280115,
      "proteins": 84525,
-     "share_of_channel_verdicts": 0.037413307928082534
+     "share_of_channel_verdicts": 0.04241761607043183
     },
     "world:retraction": {
      "channel_verdicts": 606697,
      "proteins": 63176,
-     "share_of_channel_verdicts": 0.017731642610268522
+     "share_of_channel_verdicts": 0.02010338166264967
     },
     "world:withdrawn_inference": {
      "channel_verdicts": 1286304,
      "proteins": 68967,
-     "share_of_channel_verdicts": 0.03759419086654268
+     "share_of_channel_verdicts": 0.04262269344696434
     }
    },
    "counts": "channel verdicts",
    "frame": "cut_axis",
+   "grain": "channel",
    "instance": 177,
-   "n": 34215499,
+   "n": 30178853,
    "population": "swissprot_same_sequence"
   },
   {
@@ -550,140 +539,139 @@
    },
    "counts": "channel verdicts",
    "frame": "own_axis",
+   "grain": "channel",
    "instance": 177,
    "n": 635838,
    "population": "at_risk"
   },
   {
    "absent_classes": [
+    "statement:tier_move",
     "instrument:ontology"
    ],
    "by_primary_class": {
     "censored": {
      "channel_verdicts": 3266391,
      "proteins": 214406,
-     "share_of_channel_verdicts": 0.04808328889424589
+     "share_of_channel_verdicts": 0.05363463677375802
     },
     "instrument:format": {
      "channel_verdicts": 19752,
      "proteins": 17086,
-     "share_of_channel_verdicts": 0.0002907616149564289
+     "share_of_channel_verdicts": 0.000324330842680888
     },
     "instrument:identity": {
      "channel_verdicts": 171376,
      "proteins": 14392,
-     "share_of_channel_verdicts": 0.0025227603546361358
+     "share_of_channel_verdicts": 0.0028140199724220262
     },
     "instrument:mapping": {
      "channel_verdicts": 13558754,
      "proteins": 1428561,
-     "share_of_channel_verdicts": 0.19959321637489572
+     "share_of_channel_verdicts": 0.22263680186932264
     },
     "instrument:ontology_inference": {
      "channel_verdicts": 445890,
      "proteins": 52507,
-     "share_of_channel_verdicts": 0.006563775642614524
+     "share_of_channel_verdicts": 0.007321581583788029
     },
     "instrument:ontology_rule": {
      "channel_verdicts": 231209,
      "proteins": 80732,
-     "share_of_channel_verdicts": 0.0034035389951630702
+     "share_of_channel_verdicts": 0.0037964869281797
     },
     "instrument:orthology_pipeline": {
      "channel_verdicts": 6253143,
      "proteins": 224495,
-     "share_of_channel_verdicts": 0.09205011934150914
+     "share_of_channel_verdicts": 0.10267755865705225
     },
     "instrument:phylogenetic_release": {
      "channel_verdicts": 9884406,
      "proteins": 712586,
-     "share_of_channel_verdicts": 0.14550454897959778
+     "share_of_channel_verdicts": 0.1623034491383164
     },
     "instrument:recoding": {
      "channel_verdicts": 1653999,
      "proteins": 1381165,
-     "share_of_channel_verdicts": 0.02434788479021458
+     "share_of_channel_verdicts": 0.027158915019407964
     },
     "instrument:scope": {
      "channel_verdicts": 28703,
      "proteins": 1841,
-     "share_of_channel_verdicts": 0.0004225258522729029
+     "share_of_channel_verdicts": 0.0004713076234036821
     },
     "instrument:signature_release": {
      "channel_verdicts": 5837428,
      "proteins": 739409,
-     "share_of_channel_verdicts": 0.08593053829849517
-    },
-    "statement:tier_move": {
-     "channel_verdicts": 7031162,
-     "proteins": 788599,
-     "share_of_channel_verdicts": 0.10350303858547359
+     "share_of_channel_verdicts": 0.09585145516044
     },
     "unattributed": {
      "channel_verdicts": 4456,
      "proteins": 2911,
-     "share_of_channel_verdicts": 6.559506663861113e-05
+     "share_of_channel_verdicts": 7.316819739702496e-05
     },
     "unresolved": {
      "channel_verdicts": 665983,
      "proteins": 86954,
-     "share_of_channel_verdicts": 0.009803680265974453
+     "share_of_channel_verdicts": 0.010935542102123625
     },
     "world:entry_curation": {
      "channel_verdicts": 1825749,
      "proteins": 294611,
-     "share_of_channel_verdicts": 0.02687615065538098
+     "share_of_channel_verdicts": 0.029979076128685125
     },
     "world:negation": {
      "channel_verdicts": 2784,
      "proteins": 466,
-     "share_of_channel_verdicts": 4.098219603274089e-05
+     "share_of_channel_verdicts": 4.571370322112152e-05
     },
     "world:new_assertion": {
      "channel_verdicts": 4524043,
      "proteins": 333847,
-     "share_of_channel_verdicts": 0.06659670153970876
+     "share_of_channel_verdicts": 0.07428547380085929
     },
     "world:no_data_declared": {
      "channel_verdicts": 13073,
      "proteins": 13073,
-     "share_of_channel_verdicts": 0.00019244261808046753
+     "share_of_channel_verdicts": 0.00021466064734544597
     },
     "world:no_data_withdrawn": {
      "channel_verdicts": 28693,
      "proteins": 28628,
-     "share_of_channel_verdicts": 0.0004223786461089922
+     "share_of_channel_verdicts": 0.0004711434218834913
     },
     "world:propagated": {
      "channel_verdicts": 4894421,
      "proteins": 336086,
-     "share_of_channel_verdicts": 0.07204889399740075
+     "share_of_channel_verdicts": 0.08036713686538247
     },
     "world:retraction": {
      "channel_verdicts": 2976499,
      "proteins": 216983,
-     "share_of_channel_verdicts": 0.04381589996740561
+     "share_of_channel_verdicts": 0.04887456606464259
     },
     "world:sequence_change": {
      "channel_verdicts": 1127,
      "proteins": 152,
-     "share_of_channel_verdicts": 1.6590134672736703e-05
+     "share_of_channel_verdicts": 1.8505511325504293e-05
     },
     "world:withdrawn_inference": {
      "channel_verdicts": 4612897,
      "proteins": 235401,
-     "share_of_channel_verdicts": 0.06790468718852095
+     "share_of_channel_verdicts": 0.0757444699883627
     }
    },
    "counts": "channel verdicts",
    "frame": "cut_axis",
+   "grain": "channel",
    "instance": 194,
-   "n": 67931938,
+   "n": 60900776,
    "population": "at_risk"
   },
   {
    "absent_classes": [
     "censored",
+    "statement:tier_move",
     "instrument:ontology",
     "instrument:scope",
     "world:sequence_change",
@@ -693,103 +681,99 @@
     "instrument:format": {
      "channel_verdicts": 16557,
      "proteins": 14187,
-     "share_of_channel_verdicts": 0.0003676431321844817
+     "share_of_channel_verdicts": 0.0004157976173342478
     },
     "instrument:identity": {
      "channel_verdicts": 95,
      "proteins": 14,
-     "share_of_channel_verdicts": 2.1094460081854055e-06
+     "share_of_channel_verdicts": 2.3857446183942466e-06
     },
     "instrument:mapping": {
      "channel_verdicts": 11419784,
      "proteins": 1217270,
-     "share_of_channel_verdicts": 0.253572818664627
+     "share_of_channel_verdicts": 0.28678619180236553
     },
     "instrument:ontology_inference": {
      "channel_verdicts": 350314,
      "proteins": 41544,
-     "share_of_channel_verdicts": 0.007778615462225917
+     "share_of_channel_verdicts": 0.008797470949980655
     },
     "instrument:ontology_rule": {
      "channel_verdicts": 190040,
      "proteins": 72134,
-     "share_of_channel_verdicts": 0.004219780204163731
+     "share_of_channel_verdicts": 0.004772493760838344
     },
     "instrument:orthology_pipeline": {
      "channel_verdicts": 4236433,
      "proteins": 164806,
-     "share_of_channel_verdicts": 0.09406870190310444
+     "share_of_channel_verdicts": 0.10638997085197678
     },
     "instrument:phylogenetic_release": {
      "channel_verdicts": 6771465,
      "proteins": 492099,
-     "share_of_channel_verdicts": 0.1503583138296546
+     "share_of_channel_verdicts": 0.17005248613047366
     },
     "instrument:recoding": {
      "channel_verdicts": 1559450,
      "proteins": 1298545,
-     "share_of_channel_verdicts": 0.034627111341734004
+     "share_of_channel_verdicts": 0.03916262573847271
     },
     "instrument:signature_release": {
      "channel_verdicts": 5837428,
      "proteins": 739409,
-     "share_of_channel_verdicts": 0.12961830729126017
-    },
-    "statement:tier_move": {
-     "channel_verdicts": 5215668,
-     "proteins": 591272,
-     "share_of_channel_verdicts": 0.11581231623810903
+     "share_of_channel_verdicts": 0.14659592038172517
     },
     "unattributed": {
      "channel_verdicts": 3268,
      "proteins": 2002,
-     "share_of_channel_verdicts": 7.256494268157794e-05
+     "share_of_channel_verdicts": 8.206961487276208e-05
     },
     "world:entry_curation": {
      "channel_verdicts": 1561992,
      "proteins": 274974,
-     "share_of_channel_verdicts": 0.03468355567597408
+     "share_of_channel_verdicts": 0.039226463241840696
     },
     "world:negation": {
      "channel_verdicts": 2385,
      "proteins": 377,
-     "share_of_channel_verdicts": 5.295819715286518e-05
+     "share_of_channel_verdicts": 5.989474647231872e-05
     },
     "world:new_assertion": {
      "channel_verdicts": 3104810,
      "proteins": 234787,
-     "share_of_channel_verdicts": 0.06894135853341188
+     "share_of_channel_verdicts": 0.0779714078803857
     },
     "world:no_data_declared": {
      "channel_verdicts": 10989,
      "proteins": 10989,
-     "share_of_channel_verdicts": 0.0002440073914099939
+     "share_of_channel_verdicts": 0.0002759678695950987
     },
     "world:no_data_withdrawn": {
      "channel_verdicts": 20105,
      "proteins": 20104,
-     "share_of_channel_verdicts": 0.0004464253894165008
+     "share_of_channel_verdicts": 0.0005048989005559613
     },
     "world:propagated": {
      "channel_verdicts": 2791677,
      "proteins": 217143,
-     "share_of_channel_verdicts": 0.06198833582940009
+     "share_of_channel_verdicts": 0.07010766714784206
     },
     "world:retraction": {
      "channel_verdicts": 666955,
      "proteins": 74915,
-     "share_of_channel_verdicts": 0.014809532235676812
+     "share_of_channel_verdicts": 0.016749308441696156
     },
     "world:withdrawn_inference": {
      "channel_verdicts": 1276106,
      "proteins": 75880,
-     "share_of_channel_verdicts": 0.028335544291804685
+     "share_of_channel_verdicts": 0.03204697917895377
     }
    },
    "counts": "channel verdicts",
    "frame": "cut_axis",
+   "grain": "channel",
    "instance": 194,
-   "n": 45035521,
+   "n": 39819853,
    "population": "swissprot_same_sequence"
   },
   {
@@ -827,140 +811,139 @@
    },
    "counts": "channel verdicts",
    "frame": "own_axis",
+   "grain": "channel",
    "instance": 194,
    "n": 683644,
    "population": "at_risk"
   },
   {
    "absent_classes": [
+    "statement:tier_move",
     "instrument:ontology"
    ],
    "by_primary_class": {
     "censored": {
      "channel_verdicts": 3470740,
      "proteins": 239003,
-     "share_of_channel_verdicts": 0.044688978236343734
+     "share_of_channel_verdicts": 0.04968872357000037
     },
     "instrument:format": {
      "channel_verdicts": 212294,
      "proteins": 192302,
-     "share_of_channel_verdicts": 0.0027334810287449815
+     "share_of_channel_verdicts": 0.0030392993660054222
     },
     "instrument:identity": {
      "channel_verdicts": 194273,
      "proteins": 16437,
-     "share_of_channel_verdicts": 0.0025014440346753735
+     "share_of_channel_verdicts": 0.002781302371861529
     },
     "instrument:mapping": {
      "channel_verdicts": 16522452,
      "proteins": 2048815,
-     "share_of_channel_verdicts": 0.21274180660004322
+     "share_of_channel_verdicts": 0.23654308594899065
     },
     "instrument:ontology_inference": {
      "channel_verdicts": 539554,
      "proteins": 59139,
-     "share_of_channel_verdicts": 0.006947255329794858
+     "share_of_channel_verdicts": 0.0077245053092677585
     },
     "instrument:ontology_rule": {
      "channel_verdicts": 374055,
      "proteins": 105357,
-     "share_of_channel_verdicts": 0.004816303080667395
+     "share_of_channel_verdicts": 0.005355144866793966
     },
     "instrument:orthology_pipeline": {
      "channel_verdicts": 7637558,
      "proteins": 286853,
-     "share_of_channel_verdicts": 0.09834060264981329
+     "share_of_channel_verdicts": 0.10934282262913525
     },
     "instrument:phylogenetic_release": {
      "channel_verdicts": 10792250,
      "proteins": 855564,
-     "share_of_channel_verdicts": 0.13896017142487788
+     "share_of_channel_verdicts": 0.15450685644800144
     },
     "instrument:recoding": {
      "channel_verdicts": 1787317,
      "proteins": 1499639,
-     "share_of_channel_verdicts": 0.02301335464899335
+     "share_of_channel_verdicts": 0.025588059130030587
     },
     "instrument:scope": {
      "channel_verdicts": 37461,
      "proteins": 2613,
-     "share_of_channel_verdicts": 0.00048234492174915796
+     "share_of_channel_verdicts": 0.0005363090504203092
     },
     "instrument:signature_release": {
      "channel_verdicts": 5764486,
      "proteins": 742688,
-     "share_of_channel_verdicts": 0.07422307329206686
-    },
-    "statement:tier_move": {
-     "channel_verdicts": 7814689,
-     "proteins": 943777,
-     "share_of_channel_verdicts": 0.1006213276260379
+     "share_of_channel_verdicts": 0.08252705514591618
     },
     "unattributed": {
      "channel_verdicts": 8566,
      "proteins": 5770,
-     "share_of_channel_verdicts": 0.00011029514961435326
+     "share_of_channel_verdicts": 0.00012263482891274575
     },
     "unresolved": {
      "channel_verdicts": 977368,
      "proteins": 136027,
-     "share_of_channel_verdicts": 0.012584514334377914
+     "share_of_channel_verdicts": 0.013992453591500408
     },
     "world:entry_curation": {
      "channel_verdicts": 2108306,
      "proteins": 325980,
-     "share_of_channel_verdicts": 0.027146384041891042
+     "share_of_channel_verdicts": 0.030183486528801696
     },
     "world:negation": {
      "channel_verdicts": 3007,
      "proteins": 546,
-     "share_of_channel_verdicts": 3.871789807265471e-05
+     "share_of_channel_verdicts": 4.3049606647283034e-05
     },
     "world:new_assertion": {
      "channel_verdicts": 5035820,
      "proteins": 405467,
-     "share_of_channel_verdicts": 0.06484082656210044
+     "share_of_channel_verdicts": 0.07209513473445987
     },
     "world:no_data_declared": {
      "channel_verdicts": 14799,
      "proteins": 14799,
-     "share_of_channel_verdicts": 0.00019055077272271933
+     "share_of_channel_verdicts": 0.00021186934777956155
     },
     "world:no_data_withdrawn": {
      "channel_verdicts": 33239,
      "proteins": 33176,
-     "share_of_channel_verdicts": 0.0004279827781965314
+     "share_of_channel_verdicts": 0.00047586494025575015
     },
     "world:propagated": {
      "channel_verdicts": 6341026,
      "proteins": 481361,
-     "share_of_channel_verdicts": 0.08164655748056315
+     "share_of_channel_verdicts": 0.09078106918529916
     },
     "world:retraction": {
      "channel_verdicts": 3183581,
      "proteins": 249950,
-     "share_of_channel_verdicts": 0.04099154129166616
+     "share_of_channel_verdicts": 0.045577622141590945
     },
     "world:sequence_change": {
      "channel_verdicts": 1593,
      "proteins": 234,
-     "share_of_channel_verdicts": 2.051134407374092e-05
+     "share_of_channel_verdicts": 2.2806126833761848e-05
     },
     "world:withdrawn_inference": {
      "channel_verdicts": 4809906,
      "proteins": 273667,
-     "share_of_channel_verdicts": 0.061931975472913306
+     "share_of_channel_verdicts": 0.06886084513149536
     }
    },
    "counts": "channel verdicts",
    "frame": "cut_axis",
+   "grain": "channel",
    "instance": 211,
-   "n": 77664340,
+   "n": 69849651,
    "population": "at_risk"
   },
   {
    "absent_classes": [
     "censored",
+    "statement:tier_move",
     "instrument:ontology",
     "instrument:scope",
     "world:sequence_change",
@@ -970,103 +953,99 @@
     "instrument:format": {
      "channel_verdicts": 197441,
      "proteins": 179515,
-     "share_of_channel_verdicts": 0.0037896609115193897
+     "share_of_channel_verdicts": 0.004269429937980271
     },
     "instrument:identity": {
      "channel_verdicts": 210,
      "proteins": 30,
-     "share_of_channel_verdicts": 4.030716980865534e-06
+     "share_of_channel_verdicts": 4.541003575629463e-06
     },
     "instrument:mapping": {
      "channel_verdicts": 13816551,
      "proteins": 1742316,
-     "share_of_channel_verdicts": 0.2651933653937842
+     "share_of_channel_verdicts": 0.29876670235174685
     },
     "instrument:ontology_inference": {
      "channel_verdicts": 414541,
      "proteins": 46484,
-     "share_of_channel_verdicts": 0.00795665451411895
+     "share_of_channel_verdicts": 0.00896396268211911
     },
     "instrument:ontology_rule": {
      "channel_verdicts": 305173,
      "proteins": 92247,
-     "share_of_channel_verdicts": 0.005857457110484179
+     "share_of_channel_verdicts": 0.006599008019931287
     },
     "instrument:orthology_pipeline": {
      "channel_verdicts": 5206112,
      "proteins": 209782,
-     "share_of_channel_verdicts": 0.09992554306041822
+     "share_of_channel_verdicts": 0.11257606289108311
     },
     "instrument:phylogenetic_release": {
      "channel_verdicts": 7377139,
      "proteins": 586619,
-     "share_of_channel_verdicts": 0.1415959973214542
+     "share_of_channel_verdicts": 0.1595219741757884
     },
     "instrument:recoding": {
      "channel_verdicts": 1652768,
      "proteins": 1380954,
-     "share_of_channel_verdicts": 0.031723047823957934
+     "share_of_channel_verdicts": 0.03573916856040932
     },
     "instrument:signature_release": {
      "channel_verdicts": 5764486,
      "proteins": 742688,
-     "share_of_channel_verdicts": 0.11064291241029352
-    },
-    "statement:tier_move": {
-     "channel_verdicts": 5854628,
-     "proteins": 710593,
-     "share_of_channel_verdicts": 0.11237308807738486
+     "share_of_channel_verdicts": 0.12465024541745705
     },
     "unattributed": {
      "channel_verdicts": 6354,
      "proteins": 4255,
-     "share_of_channel_verdicts": 0.00012195797950676001
+     "share_of_channel_verdicts": 0.0001373977939026172
     },
     "world:entry_curation": {
      "channel_verdicts": 1807624,
      "proteins": 302087,
-     "share_of_channel_verdicts": 0.03469533691342895
+     "share_of_channel_verdicts": 0.03908774784473158
     },
     "world:negation": {
      "channel_verdicts": 2607,
      "proteins": 456,
-     "share_of_channel_verdicts": 5.003847223388784e-05
+     "share_of_channel_verdicts": 5.637331581745719e-05
     },
     "world:new_assertion": {
      "channel_verdicts": 3523139,
      "proteins": 291832,
-     "share_of_channel_verdicts": 0.06762274377737912
+     "share_of_channel_verdicts": 0.07618374664971243
     },
     "world:no_data_declared": {
      "channel_verdicts": 12446,
      "proteins": 12446,
-     "share_of_channel_verdicts": 0.00023888715973263065
+     "share_of_channel_verdicts": 0.00026913014524897286
     },
     "world:no_data_withdrawn": {
      "channel_verdicts": 23315,
      "proteins": 23314,
-     "share_of_channel_verdicts": 0.00044750555432799963
+     "share_of_channel_verdicts": 0.0005041595160276235
     },
     "world:propagated": {
      "channel_verdicts": 3823809,
      "proteins": 315428,
-     "share_of_channel_verdicts": 0.07339377079945932
+     "share_of_channel_verdicts": 0.0826853825786863
     },
     "world:retraction": {
      "channel_verdicts": 920528,
      "proteins": 100948,
-     "share_of_channel_verdicts": 0.017668513528391373
+     "share_of_channel_verdicts": 0.019905337806985897
     },
     "world:withdrawn_inference": {
      "channel_verdicts": 1391041,
      "proteins": 93499,
-     "share_of_channel_verdicts": 0.02669948847514368
+     "share_of_channel_verdicts": 0.030079629308796114
     }
    },
    "counts": "channel verdicts",
    "frame": "cut_axis",
+   "grain": "channel",
    "instance": 211,
-   "n": 52099912,
+   "n": 46245284,
    "population": "swissprot_same_sequence"
   },
   {
@@ -1104,13 +1083,14 @@
    },
    "counts": "channel verdicts",
    "frame": "own_axis",
+   "grain": "channel",
    "instance": 211,
    "n": 816992,
    "population": "at_risk"
   }
  ],
  "grains": {
-  "attribution_counts.parquet": "one row per instance, frame, population and stratum, holding one channel's verdict on one (protein, term) movement. The same movement is seen by every channel that held the term, so pairs add up to channel verdicts and never to transitions, and a share taken here is a share of channel verdicts.",
+  "attribution_counts.parquet": "one row per instance, frame, population and stratum. For every event but a tier move the row holds one channel's verdict on one (protein, term) movement, and the same movement is seen by every channel that held the term, so those pairs add up to channel verdicts and never to transitions. A tier move is written once per (protein, term) instead, so this one file holds two grains, and a count of one of them is not a count of the other: the record reports the two as separate cells, and a share taken here is a share of whichever the cell names.",
   "attribution_joint_counts.parquet": "one row per instance, frame, population, step, aspect and direction, holding one transition once with the committee its channels formed. Transitions add up to transitions, so a share taken here is a share of transitions.",
   "graph_only_cause_counts.parquet": "one row per instance, own-axis step and ontology event, holding the gains that event made by the graph alone. It is a third grain and shares nothing with the two above.",
   "instrument_events.parquet": "one row per instrument event, declared or measured. The declared rows are reporting only and are never an input, so they are not a population of anything.",
@@ -1148,7 +1128,7 @@
   "ontology_history_manifest_sha256": "b8bcf927b489c59e4bf8900183a2542e4c1572a0777d7bfb7097be42ac10e82d"
  },
  "review_numbers": {
-  "counted_on": "the training population alone, and for the two pair counts the two primary classes unattributed and unresolved alone, so these figures cannot check a figure about the reading population nor say where any pair went.",
+  "counted_on": "the training population alone, and for the two pair counts the two primary classes unattributed and unresolved alone, so these figures cannot check a figure about the reading population nor say where any pair went. They are also the manifest's own counts, summed as it wrote them, so in a store built before ADR-D78 named the tier moves they hold rows of both grains at once and are a count of neither.",
   "instances": {
    "160": {
     "cut": 160,
@@ -1283,8 +1263,330 @@
     "unresolved_pairs": 977368
    }
   },
-  "rule_order_effect_pairs_is": "the pairs whose first matching rule was not their only matching rule, summed over the cells. It counts channel verdicts, like every pair count from the attribution table, and a pair is counted once per further rule that also matched it, so it is an upper bound on how many verdicts the rule order decided, not a count of them."
+  "rule_order_effect_pairs_is": "the pairs whose first matching rule was not their only matching rule, summed over the cells. A pair is counted once per further rule that also matched it, so it is an upper bound on how many rows the rule order decided, not a count of them, and it is summed over both grains of the attribution table, so it is a count of rows and not of channel verdicts."
  },
+ "statement_cells": [
+  {
+   "absent_classes": [
+    "censored",
+    "instrument:ontology",
+    "instrument:identity",
+    "instrument:scope",
+    "instrument:format",
+    "instrument:recoding",
+    "instrument:ontology_rule",
+    "instrument:mapping",
+    "world:propagated",
+    "instrument:ontology_inference",
+    "instrument:signature_release",
+    "world:sequence_change",
+    "world:entry_curation",
+    "instrument:orthology_pipeline",
+    "instrument:phylogenetic_release",
+    "world:withdrawn_inference",
+    "world:new_assertion",
+    "world:negation",
+    "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
+    "unresolved",
+    "unattributed"
+   ],
+   "by_primary_class": {
+    "statement:tier_move": {
+     "proteins": 435420,
+     "share_of_statements": 1.0,
+     "statements": 3998476
+    }
+   },
+   "counts": "statements",
+   "frame": "cut_axis",
+   "grain": "statement",
+   "instance": 160,
+   "n": 3998476,
+   "population": "at_risk"
+  },
+  {
+   "absent_classes": [
+    "censored",
+    "instrument:ontology",
+    "instrument:identity",
+    "instrument:scope",
+    "instrument:format",
+    "instrument:recoding",
+    "instrument:ontology_rule",
+    "instrument:mapping",
+    "world:propagated",
+    "instrument:ontology_inference",
+    "instrument:signature_release",
+    "world:sequence_change",
+    "world:entry_curation",
+    "instrument:orthology_pipeline",
+    "instrument:phylogenetic_release",
+    "world:withdrawn_inference",
+    "world:new_assertion",
+    "world:negation",
+    "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
+    "unresolved",
+    "unattributed"
+   ],
+   "by_primary_class": {
+    "statement:tier_move": {
+     "proteins": 307367,
+     "share_of_statements": 1.0,
+     "statements": 2858811
+    }
+   },
+   "counts": "statements",
+   "frame": "cut_axis",
+   "grain": "statement",
+   "instance": 160,
+   "n": 2858811,
+   "population": "swissprot_same_sequence"
+  },
+  {
+   "absent_classes": [
+    "censored",
+    "instrument:ontology",
+    "instrument:identity",
+    "instrument:scope",
+    "instrument:format",
+    "instrument:recoding",
+    "instrument:ontology_rule",
+    "instrument:mapping",
+    "world:propagated",
+    "instrument:ontology_inference",
+    "instrument:signature_release",
+    "world:sequence_change",
+    "world:entry_curation",
+    "instrument:orthology_pipeline",
+    "instrument:phylogenetic_release",
+    "world:withdrawn_inference",
+    "world:new_assertion",
+    "world:negation",
+    "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
+    "unresolved",
+    "unattributed"
+   ],
+   "by_primary_class": {
+    "statement:tier_move": {
+     "proteins": 582708,
+     "share_of_statements": 1.0,
+     "statements": 5484776
+    }
+   },
+   "counts": "statements",
+   "frame": "cut_axis",
+   "grain": "statement",
+   "instance": 177,
+   "n": 5484776,
+   "population": "at_risk"
+  },
+  {
+   "absent_classes": [
+    "censored",
+    "instrument:ontology",
+    "instrument:identity",
+    "instrument:scope",
+    "instrument:format",
+    "instrument:recoding",
+    "instrument:ontology_rule",
+    "instrument:mapping",
+    "world:propagated",
+    "instrument:ontology_inference",
+    "instrument:signature_release",
+    "world:sequence_change",
+    "world:entry_curation",
+    "instrument:orthology_pipeline",
+    "instrument:phylogenetic_release",
+    "world:withdrawn_inference",
+    "world:new_assertion",
+    "world:negation",
+    "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
+    "unresolved",
+    "unattributed"
+   ],
+   "by_primary_class": {
+    "statement:tier_move": {
+     "proteins": 430881,
+     "share_of_statements": 1.0,
+     "statements": 4036646
+    }
+   },
+   "counts": "statements",
+   "frame": "cut_axis",
+   "grain": "statement",
+   "instance": 177,
+   "n": 4036646,
+   "population": "swissprot_same_sequence"
+  },
+  {
+   "absent_classes": [
+    "censored",
+    "instrument:ontology",
+    "instrument:identity",
+    "instrument:scope",
+    "instrument:format",
+    "instrument:recoding",
+    "instrument:ontology_rule",
+    "instrument:mapping",
+    "world:propagated",
+    "instrument:ontology_inference",
+    "instrument:signature_release",
+    "world:sequence_change",
+    "world:entry_curation",
+    "instrument:orthology_pipeline",
+    "instrument:phylogenetic_release",
+    "world:withdrawn_inference",
+    "world:new_assertion",
+    "world:negation",
+    "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
+    "unresolved",
+    "unattributed"
+   ],
+   "by_primary_class": {
+    "statement:tier_move": {
+     "proteins": 788599,
+     "share_of_statements": 1.0,
+     "statements": 7031162
+    }
+   },
+   "counts": "statements",
+   "frame": "cut_axis",
+   "grain": "statement",
+   "instance": 194,
+   "n": 7031162,
+   "population": "at_risk"
+  },
+  {
+   "absent_classes": [
+    "censored",
+    "instrument:ontology",
+    "instrument:identity",
+    "instrument:scope",
+    "instrument:format",
+    "instrument:recoding",
+    "instrument:ontology_rule",
+    "instrument:mapping",
+    "world:propagated",
+    "instrument:ontology_inference",
+    "instrument:signature_release",
+    "world:sequence_change",
+    "world:entry_curation",
+    "instrument:orthology_pipeline",
+    "instrument:phylogenetic_release",
+    "world:withdrawn_inference",
+    "world:new_assertion",
+    "world:negation",
+    "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
+    "unresolved",
+    "unattributed"
+   ],
+   "by_primary_class": {
+    "statement:tier_move": {
+     "proteins": 591272,
+     "share_of_statements": 1.0,
+     "statements": 5215668
+    }
+   },
+   "counts": "statements",
+   "frame": "cut_axis",
+   "grain": "statement",
+   "instance": 194,
+   "n": 5215668,
+   "population": "swissprot_same_sequence"
+  },
+  {
+   "absent_classes": [
+    "censored",
+    "instrument:ontology",
+    "instrument:identity",
+    "instrument:scope",
+    "instrument:format",
+    "instrument:recoding",
+    "instrument:ontology_rule",
+    "instrument:mapping",
+    "world:propagated",
+    "instrument:ontology_inference",
+    "instrument:signature_release",
+    "world:sequence_change",
+    "world:entry_curation",
+    "instrument:orthology_pipeline",
+    "instrument:phylogenetic_release",
+    "world:withdrawn_inference",
+    "world:new_assertion",
+    "world:negation",
+    "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
+    "unresolved",
+    "unattributed"
+   ],
+   "by_primary_class": {
+    "statement:tier_move": {
+     "proteins": 943777,
+     "share_of_statements": 1.0,
+     "statements": 7814689
+    }
+   },
+   "counts": "statements",
+   "frame": "cut_axis",
+   "grain": "statement",
+   "instance": 211,
+   "n": 7814689,
+   "population": "at_risk"
+  },
+  {
+   "absent_classes": [
+    "censored",
+    "instrument:ontology",
+    "instrument:identity",
+    "instrument:scope",
+    "instrument:format",
+    "instrument:recoding",
+    "instrument:ontology_rule",
+    "instrument:mapping",
+    "world:propagated",
+    "instrument:ontology_inference",
+    "instrument:signature_release",
+    "world:sequence_change",
+    "world:entry_curation",
+    "instrument:orthology_pipeline",
+    "instrument:phylogenetic_release",
+    "world:withdrawn_inference",
+    "world:new_assertion",
+    "world:negation",
+    "world:retraction",
+    "world:no_data_declared",
+    "world:no_data_withdrawn",
+    "unresolved",
+    "unattributed"
+   ],
+   "by_primary_class": {
+    "statement:tier_move": {
+     "proteins": 710593,
+     "share_of_statements": 1.0,
+     "statements": 5854628
+    }
+   },
+   "counts": "statements",
+   "frame": "cut_axis",
+   "grain": "statement",
+   "instance": 211,
+   "n": 5854628,
+   "population": "swissprot_same_sequence"
+  }
+ ],
  "store": {
   "folder": "ed8b0263ed76bb587fce2ec6f548ef2ea303ee886353452265725d06129d373a",
   "format": 1,

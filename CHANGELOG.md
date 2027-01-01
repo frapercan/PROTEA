@@ -14,14 +14,45 @@
   the store it replaces reported false and lacked the two no-data classes. The page keeps
   that earlier store as the worked example, named as history rather than as the data below
   it, and now also carries what the two show side by side: at cut 211 on the training
-  population both record the same 77,664,340 channel verdicts to the unit, and the 56,604
+  population both record the same 69,849,651 channel verdicts and the same 7,814,689
+  statements to the unit at both grains, and the 56,604
   `unattributed` of the old store are 14,799 `world:no_data_declared`, 33,239
   `world:no_data_withdrawn` and 8,566 still `unattributed` in the new one, summing to the
   56,604 exactly. The rebuild reclassified; it neither added an event nor lost one. The
   cell the page quotes for an unrounded share, 13 `instrument:identity` verdicts of
-  22,662,777, is unchanged in the new store and was rechecked rather than assumed.
+  19,803,966, is unchanged in the new store and was rechecked rather than assumed.
 
 ### Fixed
+
+- **The review record reported two grains as one, and divided every share of a cell by a
+  denominator that counted neither** (`protea.core.observation_model.review_record`:
+  `class_cells`, `UNITS`, and the record's new `statement_cells`). ADR-D78 established that
+  `attribution_counts.parquet` holds a tier move once per (protein, term) and every other
+  event once per channel that held the term. The record pooled both into one cell, labelled
+  the whole of it `channel_verdicts`, and took each class's share of that mixed `n`. At cut
+  211 on the training population the `n` was 77,664,340 where the channel verdicts are
+  69,849,651 and the statements 7,814,689, so every share in the cell was 10.06 % smaller
+  than the share of channel verdicts its key said it was. This is the confusion the record
+  was written to prevent, committed by the record, and it was found by auditing ADR-D78
+  against its own store rather than by a test. `class_cells` now reads one grain at a time,
+  refuses a grain it does not know instead of pooling it, takes the events at the statement
+  grain from `shares.STATEMENT_GRAIN_EVENTS` rather than naming them a second time, and puts
+  the unit in the key each figure is quoted under. Four new tests cover it, and the test that
+  compares the record against the build's own per-instance line now pools both sets of cells:
+  that line separates neither grain, so a row dropped from one set without landing in the
+  other, or counted in both, cannot pass it.
+
+- **ADR-D78 described its own residue as one thing where the store holds two** (the record's
+  consequences paragraph). Audited against the stores it names, twenty of its twenty-one
+  store figures are exact or as stated to the digit: 42,294,856 tier-move pairs split
+  24,329,103 and 17,965,753 between the populations, every one of them `unattributed` and
+  given by rule 15, every one drawing exactly one channel where a gain draws up to six, the
+  two review lists of 44,828,618 and 22,783,922 before, the 2,503 and 3,109 trivially
+  agreeing cells, and the projection of 127,244 and 2,933,962 after both records, which the
+  rebuilt store delivers to the unit. The twenty-first said the reading population's residue
+  is the `no_data` channel "and the rest is relation-class changes": of the remaining 12,298
+  pairs, 8,424 are relation-class changes and 3,874 are curated losses whose cause is
+  `negation`, which ADR-D77's rule deliberately does not claim. The paragraph now names both.
 
 - **ADR-D77 compared two shares that are not shares of one denominator, and the reader that
   exists to stop that did not stop it** (the record's reconciliation paragraph,

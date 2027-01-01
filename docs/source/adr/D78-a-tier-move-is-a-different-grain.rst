@@ -160,8 +160,13 @@ store already carries, and taken with ADR-D77 it is most of the list:
      - **2,933,962 (6.54 %)**
 
 What is left is not a diffuse residue either. On the reading population **90.3 % of it is
-the ``no_data`` channel** (73,658 losses and 41,288 gains) and the rest is relation-class
-changes. On the training population **94.1 % is the signature-channel ``unresolved``**
+the ``no_data`` channel** (73,658 losses and 41,288 gains). The remaining 12,298 are two
+things and not one: 8,424 relation-class changes, and **3,874 curated losses whose cause is
+``negation``**, a curated statement withdrawn because it was negated rather than because an
+uncorroborated inference was dropped. ADR-D77's rule does not claim that cause, and this
+record does not either, so those pairs stay on the list under a name of their own rather
+than under this gate. On the training population **94.1 % is the signature-channel
+``unresolved``**
 flagged ``sequence_unknown``, which the reading of 2026-12-29 characterised as an
 acquisition gap and which that population does not have at all, having a known and
 unchanged sequence by construction.
@@ -173,3 +178,14 @@ untouched, and that is the test this change had to pass.
 **The store must be rebuilt, and is not rebuilt here**, for the same reason ADR-D77 gives:
 ``rules.py`` is in the builder closure. Both vocabulary changes ride in one build of about
 twelve hours rather than in two.
+
+**The projection was checked against the store built from this record, and both figures are
+exact.** ``af2ce3b0``, built at revision ``4c732eee`` with this record's vocabulary and
+ADR-D77's, reports a review list of 127,244 channel verdicts on the reading population and
+2,933,962 on the training one, to the unit. The gain and loss pairs are unchanged from
+``4ed61ca5`` in all four population-and-direction cells, which is the test this change had to
+pass. The grain this record found also reached the review record itself, which was reporting
+the tier moves as channel verdicts and dividing every class of a cell by an ``n`` that counted
+neither grain; it now reports the two as separate cells, and at cut 211 on the training
+population the channel grain holds 69,849,651 verdicts and the statement grain 7,814,689,
+summing to the 77,664,340 rows the one file holds.

@@ -16,23 +16,27 @@ beside the figures rather than left to the reader to remember:
 need not be in the other, so their counts do not add up to anything and neither is a share of
 the other. Every figure names the one it belongs to.
 
-**The grains are never compared.** ``attribution_counts.parquet`` carries one row per channel
-verdict, so the same (protein, term) movement appears once for every channel that held the
-term: its ``pairs`` add up to channel verdicts, not to transitions.
+**The grains are never compared, and one file holds two of them.**
+``attribution_counts.parquet`` carries one row per channel verdict for every event but a tier
+move, so the same (protein, term) movement appears once for every channel that held the term;
+a tier move is carried once per (protein, term) instead, which is what ADR-D78 found. Those
+two are reported as two sets of cells with two denominators, because one set holding both
+would report an ``n`` that counts neither and divide every class in it by that number.
 ``attribution_joint_counts.parquet`` carries one row per transition with the whole committee
-its channels formed, so its ``transitions`` add up to transitions. A share taken from the
-first and a share taken from the second are shares of different things, and the record names
-which it is on every figure rather than calling both a percentage.
+its channels formed, so its ``transitions`` add up to transitions. A share taken from any one
+of the three and a share taken from another are shares of different things, and the record
+names which it is on every figure rather than calling all of them a percentage.
 
 The record is derived, never typed. Its store facts come from the manifest, and its files are
 verified by :func:`~protea.core.observation_model.files.verify_store` before anything is read,
 so a record can only be written from a store whose every file hashes as recorded. Its
-per-class counts are cut one key finer than the build's own log line, which pools the two
-frames: :func:`~protea.core.observation_model.build.pairs_by_population_and_class` groups by
-population and class alone, this module by instance, frame, population and class. The two are
-not the same function and neither calls the other, which is what makes them worth comparing:
-pooling this module's frames must reproduce that function's counts exactly, on a store it
-never saw, and a test asserts it does. Agreement reached down two code paths is evidence;
+per-class counts are cut two keys finer than the build's own log line, which pools the two
+frames and the two grains:
+:func:`~protea.core.observation_model.build.pairs_by_population_and_class` groups by population
+and class alone, this module by instance, frame, population, grain and class. The two are not
+the same function and neither calls the other, which is what makes them worth comparing:
+pooling both of this module's extra keys must reproduce that function's counts exactly, on a
+store it never saw, and a test asserts it does. Agreement reached down two code paths is evidence;
 agreement reached by calling the same helper twice is not.
 
 Standard library and ``pyarrow`` only.
@@ -52,6 +56,7 @@ import pyarrow.parquet as pq
 
 from protea.core.observation_model.files import MANIFEST, verify_store
 from protea.core.observation_model.rules import PRIMARY_CLASSES
+from protea.core.observation_model.shares import STATEMENT_GRAIN_EVENTS, SharesRefused
 from protea.core.observation_model.tally import FRAMES
 
 #: What one row of each content file counts, and what must not be done to it. The record
@@ -60,10 +65,13 @@ from protea.core.observation_model.tally import FRAMES
 #: channel verdicts as a share of transitions.
 GRAINS: Final[dict[str, str]] = {
     "attribution_counts.parquet": (
-        "one row per instance, frame, population and stratum, holding one channel's verdict "
-        "on one (protein, term) movement. The same movement is seen by every channel that "
-        "held the term, so pairs add up to channel verdicts and never to transitions, and a "
-        "share taken here is a share of channel verdicts."
+        "one row per instance, frame, population and stratum. For every event but a tier move "
+        "the row holds one channel's verdict on one (protein, term) movement, and the same "
+        "movement is seen by every channel that held the term, so those pairs add up to "
+        "channel verdicts and never to transitions. A tier move is written once per (protein, "
+        "term) instead, so this one file holds two grains, and a count of one of them is not a "
+        "count of the other: the record reports the two as separate cells, and a share taken "
+        "here is a share of whichever the cell names."
     ),
     "attribution_joint_counts.parquet": (
         "one row per instance, frame, population, step, aspect and direction, holding one "
@@ -109,6 +117,15 @@ OWN_AXIS_WARNING: Final[str] = (
     "not this record's."
 )
 
+#: What one row of ``attribution_counts`` counts at each of the two grains that file holds:
+#: first as prose for the reader, then as the key a figure is quoted under, so a number
+#: carries its unit in the name it is looked up by. The events sitting at the second grain are
+#: named once, in :mod:`protea.core.observation_model.shares`, and taken from there.
+UNITS: Final[dict[str, tuple[str, str]]] = {
+    "channel": ("channel verdicts", "channel_verdicts"),
+    "statement": ("statements", "statements"),
+}
+
 _COUNTS: Final[str] = "attribution_counts.parquet"
 _JOINT: Final[str] = "attribution_joint_counts.parquet"
 
@@ -140,17 +157,63 @@ def _quotient(value: int, total: int) -> float | None:
     return None if total == 0 else value / total
 
 
+def _class_cell(
+    key: tuple[Any, ...],
+    grain: str,
+    counted: Counter[str],
+    proteins: Counter[str],
+    order: list[str],
+) -> dict[str, Any]:
+    """One cell of :func:`class_cells`: its four keys, its ``n``, and its classes.
+
+    The unit appears twice on purpose, as the key a count is quoted under and inside the name
+    of its share, so neither figure can be lifted out of the cell and read as the other grain's.
+    """
+    instance, frame, population = key
+    prose, unit = UNITS[grain]
+    total = sum(counted.values())
+    present = {name: count for name, count in counted.items() if count}
+    return {
+        "instance": instance,
+        "frame": frame,
+        "population": population,
+        "grain": grain,
+        "counts": prose,
+        "n": total,
+        "by_primary_class": {
+            name: {
+                unit: present[name],
+                "proteins": proteins[name],
+                f"share_of_{unit}": _quotient(present[name], total),
+            }
+            for name in sorted(present, key=order.index)
+        },
+        "absent_classes": [name for name in order if not counted.get(name)],
+    }
+
+
 def class_cells(
-    rows: Sequence[Mapping[str, Any]], classes: Sequence[str] = PRIMARY_CLASSES
+    rows: Sequence[Mapping[str, Any]],
+    classes: Sequence[str] = PRIMARY_CLASSES,
+    grain: str = "channel",
 ) -> list[dict[str, Any]]:
-    """Channel verdicts per instance, frame, population and primary class, with their n.
+    """One grain's rows per instance, frame, population and primary class, with their n.
 
-    One cell per (instance, frame, population), because those three are the only keys across
-    which the counts must never be pooled: the frames are two different axes and the
-    populations are two different sets of proteins. Within a cell the primary classes do
-    partition the channel verdicts, so a share is meaningful there and nowhere else.
+    One cell per (instance, frame, population, grain), because those four are the keys across
+    which the counts must never be pooled: the frames are two different axes, the populations
+    are two different sets of proteins, and ``attribution_counts`` holds two grains in one
+    file. Within a cell the primary classes do partition the rows, so a share is meaningful
+    there and nowhere else.
 
-    Classes with no verdicts in a cell are named in ``absent_classes`` rather than written as
+    **The grain is an argument because one file holds two.** ADR-D78 found that a tier move is
+    written to this table once per (protein, term) while every other event is written once per
+    channel that held the term. A cell holding both would report an ``n`` that counts neither
+    and would divide every class in it by that number, which is the one error this record
+    exists to prevent. The events at the statement grain are not named again here: they are
+    :data:`protea.core.observation_model.shares.STATEMENT_GRAIN_EVENTS`, read from the module
+    ADR-D78 made responsible for them.
+
+    Classes with no rows in a cell are named in ``absent_classes`` rather than written as
     zeroes, so the cell stays short without the reader having to wonder whether a missing class
     was zero or unmeasured.
 
@@ -161,37 +224,24 @@ def class_cells(
     a class the code no longer has or quietly rename one, so the store's list is what is used
     and :func:`review_record` reports whether the two agree.
     """
+    if grain not in UNITS:
+        raise SharesRefused(
+            f"grain {grain!r} is not one of {sorted(UNITS)}: attribution_counts holds those "
+            "two, and a cell of both would report an n that counts neither"
+        )
     order = list(classes)
-    pairs: dict[tuple[Any, ...], Counter[str]] = defaultdict(Counter)
+    counted: dict[tuple[Any, ...], Counter[str]] = defaultdict(Counter)
     proteins: dict[tuple[Any, ...], Counter[str]] = defaultdict(Counter)
     for row in rows:
+        if (row["event"] in STATEMENT_GRAIN_EVENTS) != (grain == "statement"):
+            continue
         key = (row["instance"], row["frame"], row["population"])
-        pairs[key][row["primary_class"]] += row["pairs"]
+        counted[key][row["primary_class"]] += row["pairs"]
         proteins[key][row["primary_class"]] += row["proteins"]
-    cells = []
-    for key in sorted(pairs, key=lambda k: (k[0], FRAMES.index(k[1]), k[2])):
-        instance, frame, population = key
-        total = sum(pairs[key].values())
-        present = {name: count for name, count in pairs[key].items() if count}
-        cells.append(
-            {
-                "instance": instance,
-                "frame": frame,
-                "population": population,
-                "counts": "channel verdicts",
-                "n": total,
-                "by_primary_class": {
-                    name: {
-                        "channel_verdicts": present[name],
-                        "proteins": proteins[key][name],
-                        "share_of_channel_verdicts": _quotient(present[name], total),
-                    }
-                    for name in sorted(present, key=order.index)
-                },
-                "absent_classes": [name for name in order if not pairs[key].get(name)],
-            }
-        )
-    return cells
+    return [
+        _class_cell(key, grain, counted[key], proteins[key], order)
+        for key in sorted(counted, key=lambda k: (k[0], FRAMES.index(k[1]), k[2]))
+    ]
 
 
 def transition_cells(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -272,13 +322,16 @@ def review_numbers(manifest: Mapping[str, Any]) -> dict[str, Any]:
         "counted_on": (
             "the training population alone, and for the two pair counts the two primary classes "
             "unattributed and unresolved alone, so these figures cannot check a figure about "
-            "the reading population nor say where any pair went."
+            "the reading population nor say where any pair went. They are also the manifest's "
+            "own counts, summed as it wrote them, so in a store built before ADR-D78 named the "
+            "tier moves they hold rows of both grains at once and are a count of neither."
         ),
         "rule_order_effect_pairs_is": (
             "the pairs whose first matching rule was not their only matching rule, summed over "
-            "the cells. It counts channel verdicts, like every pair count from the attribution "
-            "table, and a pair is counted once per further rule that also matched it, so it is "
-            "an upper bound on how many verdicts the rule order decided, not a count of them."
+            "the cells. A pair is counted once per further rule that also matched it, so it is "
+            "an upper bound on how many rows the rule order decided, not a count of them, and "
+            "it is summed over both grains of the attribution table, so it is a count of rows "
+            "and not of channel verdicts."
         ),
         "instances": instances,
     }
@@ -334,7 +387,8 @@ def review_record(folder: Path) -> dict[str, Any]:
             ],
         },
         "grains": GRAINS,
-        "channel_verdict_cells": class_cells(counts, vocabulary),
+        "channel_verdict_cells": class_cells(counts, vocabulary, "channel"),
+        "statement_cells": class_cells(counts, vocabulary, "statement"),
         "transition_cells": transition_cells(joint),
         "review_numbers": review_numbers(manifest),
     }
@@ -370,7 +424,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     path = write_review_record(args.store, args.out)
     record = json.loads(path.read_text(encoding="utf-8"))
     cells: Iterable[Mapping[str, Any]] = record["channel_verdict_cells"]
-    print(f"{path}: mark {record['store']['mark']}, {len(list(cells))} channel-verdict cells")
+    statements: Iterable[Mapping[str, Any]] = record["statement_cells"]
+    print(
+        f"{path}: mark {record['store']['mark']}, {len(list(cells))} channel-verdict cells "
+        f"and {len(list(statements))} statement cells"
+    )
     return 0
 
 
@@ -383,6 +441,7 @@ __all__ = [
     "OWN_AXIS_WARNING",
     "POPULATIONS",
     "POPULATION_WARNING",
+    "UNITS",
     "class_cells",
     "main",
     "review_numbers",
