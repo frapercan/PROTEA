@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Fixed
+
+- **ADR-D77 compared two shares that are not shares of one denominator, and the reader that
+  exists to stop that did not stop it** (the record's reconciliation paragraph,
+  `protea.core.observation_model.shares.commensurable`). Auditing the record against the
+  store it names, `4ed61ca5`, returned twenty-two figures, twenty-one of them exact or as
+  stated to the digit, including 4,681 failure-review cells whose pairs sum to the declared
+  totals on all four axes by two independent paths. The twenty-second was the sentence
+  joining 19.52 % and 2.29 % with "of them": the first is a share of 89,970,088 loss pairs at
+  the channel grain, the second a share of 86,515,576 loss transitions at the transition
+  grain, so the 0.22-point gap the record drew from them was read across a grain boundary and
+  is 0.13 points once both are read on one denominator. The withdrawal set cannot be named at
+  the transition grain at all, `attribution_joint_counts.parquet` carrying no `group`, `cause`
+  or `primary_class` column, so the comparison bounds the agreement rather than measuring it;
+  the record now says that and keeps only what it settles, the direction and the order of
+  magnitude. `Reading.__add__` already refused a sum across grains, but a product crosses the
+  same boundary with a different operator and nothing refused it, so `commensurable` is added
+  as the precondition any product, ratio or difference of two shares must pass, and it is
+  pinned against the exact pair the record compared.
+
 ### Added
 
 - **A store now writes its own review record, so a quoted number can be looked up rather than

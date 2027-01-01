@@ -19,6 +19,13 @@ a table of their own, a reader has to be told them by name:
 :func:`classes_per_channel` refuses them and :func:`tier_moves` reads them at their own
 grain, so a share of statements can never be added to a share of channel verdicts.
 
+**Adding is not the only way to cross a grain.** ADR-D77 multiplied a channel-grain share
+of 19.52 % by a figure from elsewhere and compared the product against a transition-grain
+share of 2.29 %, as though both were shares of one denominator. Nothing here refused it,
+because nothing was added. :func:`commensurable` is the refusal the product case needed:
+any code that multiplies, divides or subtracts two shares has to pass them through it
+first, and a comparison that cannot be made is named rather than returned.
+
 Shares are returned, never printed, and a reading of no rows is an empty reading rather
 than a zero: a population a store does not hold is a refusal, because a silent zero reads
 like an answer.
@@ -124,6 +131,33 @@ class Reading:
             (name, count, count / self.total if self.total else 0.0)
             for name, count in sorted(self.by_name.items(), key=lambda item: -item[1])
         ]
+
+
+def commensurable(first: Reading, second: Reading) -> None:
+    """Refuse two readings whose shares cannot be compared, multiplied or subtracted.
+
+    :meth:`Reading.__add__` already refuses a sum across the populations of section 5.6
+    and across the channel and transition grains. A product, a ratio or a difference of
+    two shares crosses the same boundary with a different operator, and ADR-D77 published
+    one that did: 19.52 % of 89,970,088 loss pairs set beside 2.29 % of 86,515,576 loss
+    transitions, with a 0.22-point gap between them that was 0.13 points once both were
+    read on one denominator.
+
+    Returns nothing when the comparison is sound, so it reads as the precondition it is.
+    """
+    for field in ("population", "grain", "unit"):
+        mine, theirs = getattr(first, field), getattr(second, field)
+        if mine != theirs:
+            raise SharesRefused(
+                f"a share of a reading of {field} {mine!r} cannot be compared with one of "
+                f"{theirs!r}: they are shares of different denominators"
+            )
+    if first.total != second.total:
+        raise SharesRefused(
+            f"two readings of the same population, grain and unit report totals "
+            f"{first.total} and {second.total}: one of them is filtered, and a share of "
+            "each is a share of a different denominator"
+        )
 
 
 def _populations_of(table: pa.Table) -> set[str]:
