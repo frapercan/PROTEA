@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- **The committee probe records its convergence, one line per slice**
+  (`scripts/analysis/committee_behind_a_retraction.py`, `--checkpoint`). Three readings of
+  the same probe now exist and none of them agrees with the others: 10.61 % of withdrawals
+  share a committee with the truth channel over three releases and six slices, 21.08 % over
+  ten releases and forty, and 16.78 % over all 85 steps and four slices. The audit of
+  ADR-D77 established why, and it is the release set and not the depth. A single pooled
+  share is therefore a property of the window, and the only defence is to see whether it
+  has stopped moving. The probe now appends a JSON object per slice carrying every counter
+  as it stands, flushed and fsynced, so a run is both survivable at hour five and readable
+  as a series rather than as one final table. A share still moving at the last slice is a
+  share of the window.
+
 ### Changed
 
 - **The published observation review now comes from the rebuilt store, whose vocabulary is

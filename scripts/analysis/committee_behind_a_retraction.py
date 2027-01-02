@@ -25,14 +25,27 @@ later one.
 ``slices`` takes ``pieces[0:slices]`` of the accession order, so it is a prefix and never a
 sample, and the two readings above are on different bands and different prefixes.
 
+**Neither reading is the phenomenon's, and a third run cannot fix that by being longer.**
+The two above differ in release set and in depth at once. Audited on 2027-01-02, the
+release set is what moves the figures and depth is not: per release the truth-channel share
+runs from 0.18 % to 26.49 % over the six releases either run reads more than a thousand of,
+while the one release both read deeply moves 23.79 % to 24.03 % when its sample nearly
+doubles. A pooled share is therefore a property of which releases the window holds. So this
+script writes ``--checkpoint``, one JSON object per slice carrying every counter as it
+stands, which makes a long run survivable and, more to the point, turns a run into a
+convergence series: the reader can see at which prefix each share stops moving instead of
+taking the last one on faith. A share that never stops moving is a share of the window.
+
 Usage: committee_behind_a_retraction.py <presence> <obo> <cut>
-       <releases, comma separated> <slices>
+       <releases, comma separated> <slices> [--checkpoint PATH]
 """
 
 from __future__ import annotations
 
 import argparse
 import collections
+import json
+import os
 import time
 from pathlib import Path
 
@@ -42,6 +55,20 @@ from protea.core.knowledge_presence.observation import TRUTH_ONLY
 from protea.core.knowledge_presence.states import Graph
 from protea.core.knowledge_presence.store import open_store, read_slice
 from protea.core.observation_model.build import checked_axis
+
+
+def _checkpoint(path: Path, record: dict) -> None:
+    """Append one slice's counters, flushed and fsynced so a kill leaves whole lines.
+
+    Appended rather than overwritten: the series is the point, since a share that is still
+    moving at the last slice is a share of the window and not of the phenomenon. One line is
+    written per call and the handle is closed, so a reader can follow a run in progress.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 def main() -> int:
@@ -56,6 +83,12 @@ def main() -> int:
         "slices",
         type=int,
         help="how many slices of the accession order to read, counted from the first",
+    )
+    parser.add_argument(
+        "--checkpoint",
+        type=Path,
+        default=None,
+        help="write one JSON object per slice here, each carrying every counter so far",
     )
     args = parser.parse_args()
     releases = [int(a) for a in args.releases.split(",")]
@@ -128,6 +161,23 @@ def main() -> int:
                 after["still held by " + (",".join(held) if held else "NOTHING")] += 1
                 seen += 1
         print(f"  slice {which}: {seen:,} so far, {time.time() - t0:.1f}s", flush=True)
+        if args.checkpoint is not None:
+            _checkpoint(
+                args.checkpoint,
+                {
+                    "slice": which,
+                    "slices_asked": n_slices,
+                    "slices_available": len(pieces),
+                    "cut": args.cut,
+                    "releases": releases,
+                    "seen": seen,
+                    "elapsed": round(time.time() - t0, 1),
+                    "committee": dict(committee),
+                    "truthset": dict(truthset),
+                    "after": dict(after),
+                    "per_release": {f"{r}|{w}": n for (r, w), n in per_release.items()},
+                },
+            )
 
     def show(title: str, c: collections.Counter) -> None:
         print(f"\n=== {title} ===")
