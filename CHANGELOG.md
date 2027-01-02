@@ -64,6 +64,25 @@
 
 ### Fixed
 
+- **The committee probe counts both populations, and a prefix turns out to be empty of one**
+  (`scripts/analysis/committee_behind_a_retraction.py`,
+  `scripts/analysis/whether_a_share_has_settled.py`). Every event the probe reads already
+  carried `swissprot_same_sequence`, the reading population on which the measurement contract
+  states its own figures, and the probe discarded the field and reported only `at_risk`, the
+  training population, without saying which one it meant. It now counts each loss into the
+  populations it belongs to and prints a full set of tables for each, so one pass answers both
+  at no extra cost; the two are never summed and never put in the same row. The checkpoint
+  schema nests its counters under `populations`, a resume validates each one against its own
+  losses, and resuming from a pre-split checkpoint is refused with the reason, since its slices
+  hold no count for the reading population and continuing would make a total that is not the
+  sum of its parts. **And the reason this matters is measured**: over cut 211's 2,262,907
+  accessions 25.23 % are in SwissProt at some snapshot, but only 1.04 % of the six slices D77's
+  figures come from, 0.85 % of the 40-slice reading, and 0.52 % of the first hundred slices.
+  The accession order sorts `A0A...` first and the classic accessions late, so a two-slice run
+  of release 148 returns 39,190 losses at risk and 0 read. Every prefix reading this probe has
+  produced was therefore a reading of the training population, and the reading population's own
+  figures exist only for a run that covers the axis whole.
+
 - **A statement that survives only as inference is its own case in ADR-D77**
   (`docs/source/adr/D77-a-withdrawn-curated-inference-is-a-world-event.rst`). The whole-axis
   reading reported three cases and one of the three was wrong: it counted the 902 pairs held by

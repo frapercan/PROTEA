@@ -25,6 +25,42 @@ later one.
 ``slices`` takes ``pieces[0:slices]`` of the accession order, so it is a prefix and never a
 sample, and the two readings above are on different bands and different prefixes.
 
+**Every reading before 2027-01-02 answered for one population and did not say so.** The loop
+restricts each step to the accessions that are truth-only members at the earlier end, which
+is ``at_risk``, the population a model is trained on. Every event it then reads already
+carries ``swissprot_same_sequence``, the reading population, on which the measurement
+contract's own figures are stated, and the probe was discarding that field. It now counts
+each loss into the populations it belongs to and reports a full set of tables for each, so
+one pass answers both at no extra cost. The two are never summed and never compared: a share
+of the training population and a share of the reading population are different numbers about
+different things, and the only honest way to put them side by side is in separate tables.
+
+Inside this probe the reading population is a subset of the one at risk, because the loop
+only ever looks at truth-only members at the earlier end. That is a property of this probe's
+scope. **It does not make the two populations nested**, and nothing here may be read as
+saying they are.
+
+**A prefix of the accession order is close to empty of the reading population, so only a
+whole-axis run can speak for it.** Over the 2,262,907 accessions of cut 211, 570,954 are in
+SwissProt at some snapshot, 25.23 %. Measured over ``pieces[0:slices]``:
+
+===================================  ==========  =========  =======  ======
+window                               accessions  SwissProt    share  vs base
+===================================  ==========  =========  =======  ======
+the 6 slices of D77's own figures        36,402        379   1.04 %   0.04x
+the 40-slice reading of 2027-01-01      242,680      2,073   0.85 %   0.03x
+100 slices                              606,700      3,133   0.52 %   0.02x
+200 slices                            1,213,400    182,595  15.05 %   0.60x
+the whole axis, 373 slices            2,262,907    570,954  25.23 %   1.00x
+===================================  ==========  =========  =======  ======
+
+The accession order sorts ``A0A...`` first and the classic SwissProt accessions late, and the
+deciles are nothing like flat: 0.88, 0.33, 0.26, 32.23, 45.80, 1.51, 0.78, 60.34, 67.51 and
+42.67 per cent. A two-slice smoke run of release 148 returns 39,190 losses at risk and **0**
+read, which is the order working as described rather than a fault. So every prefix reading
+this script has produced was in effect a reading of the training population, and the reading
+population's own figures exist only for a run that covers the axis whole.
+
 **A resumed run is exact and not an approximation.** Every slice is independent: ``pieces``
 is a partition of the accession order, the view is rebuilt per slice, each accession is
 counted in the one slice that holds it, and the only state crossing slices is four additive
@@ -53,10 +89,12 @@ from __future__ import annotations
 
 import argparse
 import collections
+import dataclasses
 import json
 import os
 import time
 from pathlib import Path
+from typing import Final
 
 from protea.core.knowledge_presence import counts
 from protea.core.knowledge_presence.events import CHANNELS, SliceView, transition
@@ -64,6 +102,50 @@ from protea.core.knowledge_presence.observation import TRUTH_ONLY
 from protea.core.knowledge_presence.states import Graph
 from protea.core.knowledge_presence.store import open_store, read_slice
 from protea.core.observation_model.build import checked_axis
+
+AT_RISK: Final[str] = "at_risk"
+SAME_SEQUENCE: Final[str] = "swissprot_same_sequence"
+POPULATIONS: Final[tuple[str, ...]] = (AT_RISK, SAME_SEQUENCE)
+
+
+@dataclasses.dataclass
+class Tally:
+    """One population's four counters and the losses they were built from."""
+
+    committee: collections.Counter[str] = dataclasses.field(default_factory=collections.Counter)
+    truthset: collections.Counter[str] = dataclasses.field(default_factory=collections.Counter)
+    after: collections.Counter[str] = dataclasses.field(default_factory=collections.Counter)
+    per_release: collections.Counter[tuple[int, str]] = dataclasses.field(
+        default_factory=collections.Counter
+    )
+    seen: int = 0
+
+    def record(self) -> dict:
+        """The form a checkpoint line carries, with the release pair flattened to a key."""
+        return {
+            "seen": self.seen,
+            "committee": dict(self.committee),
+            "truthset": dict(self.truthset),
+            "after": dict(self.after),
+            "per_release": {f"{r}|{w}": n for (r, w), n in self.per_release.items()},
+        }
+
+
+def _show(title: str, counter: collections.Counter, total: int) -> None:
+    """One table, largest first, each row as a share of its own population's losses."""
+    print(f"\n=== {title} ===")
+    for key, n in sorted(counter.items(), key=lambda kv: -kv[1]):
+        print(f"  {str(key):58s} {n:>9,}  {100 * n / max(total, 1):6.2f}%")
+
+
+def _populations_of(event: dict) -> tuple[str, ...]:
+    """The populations one event belongs to, both of them when the protein is in the reading
+    set: this probe only ever looks at truth-only members at the earlier end, so here the
+    reading population is a subset of the one at risk. That is a property of this probe's
+    scope and not of the two populations, which are not nested in general."""
+    if event[SAME_SEQUENCE]:
+        return POPULATIONS
+    return (AT_RISK,)
 
 
 def _checkpoint(path: Path, record: dict) -> None:
@@ -107,12 +189,25 @@ def _read_checkpoint(path: Path, cut: int, releases: list[int], asked: int) -> d
                 f"refusing to resume {path}: it was written for {name} {theirs}, "
                 f"this run asks for {mine}"
             )
-    for field in ("committee", "truthset", "after", "per_release"):
-        if sum(last[field].values()) != last["seen"]:
-            raise SystemExit(
-                f"refusing to resume {path}: its {field} sums to "
-                f"{sum(last[field].values())}, not the {last['seen']} losses it records"
-            )
+    if "populations" not in last:
+        raise SystemExit(
+            f"refusing to resume {path}: it was written before this probe split its counters "
+            f"by population, so its slices hold no count for {SAME_SEQUENCE}. Continuing would "
+            f"leave that population short by every slice the file already covers, which is a "
+            f"total that is not the sum of its parts. Read those slices again."
+        )
+    if sorted(last["populations"]) != sorted(POPULATIONS):
+        raise SystemExit(
+            f"refusing to resume {path}: it records populations "
+            f"{sorted(last['populations'])}, this run asks for {sorted(POPULATIONS)}"
+        )
+    for population, state in last["populations"].items():
+        for field in ("committee", "truthset", "after", "per_release"):
+            if sum(state[field].values()) != state["seen"]:
+                raise SystemExit(
+                    f"refusing to resume {path}: its {population} {field} sums to "
+                    f"{sum(state[field].values())}, not the {state['seen']} losses it records"
+                )
     return last
 
 
@@ -162,26 +257,25 @@ def main() -> int:
         flush=True,
     )
 
-    committee: collections.Counter[str] = collections.Counter()
-    truthset: collections.Counter[str] = collections.Counter()
-    after: collections.Counter[str] = collections.Counter()
-    per_release: collections.Counter[tuple[int, str]] = collections.Counter()
-    seen = 0
+    tallies = {population: Tally() for population in POPULATIONS}
     first = 0
     if args.resume is not None:
         done = _read_checkpoint(args.resume, args.cut, releases, n_slices)
         first = done["slice"] + 1
-        seen = done["seen"]
-        committee.update(done["committee"])
-        truthset.update(done["truthset"])
-        after.update(done["after"])
-        for key, n in done["per_release"].items():
-            release, _, where = key.partition("|")
-            per_release[(int(release), where)] += n
+        for population, state in done["populations"].items():
+            tally = tallies[population]
+            tally.seen = state["seen"]
+            tally.committee.update(state["committee"])
+            tally.truthset.update(state["truthset"])
+            tally.after.update(state["after"])
+            for key, n in state["per_release"].items():
+                release, _, where = key.partition("|")
+                tally.per_release[(int(release), where)] += n
         t0 -= done["elapsed"]
         print(
             f"resumed from {args.resume}: slices 0..{done['slice']} already read, "
-            f"{seen:,} losses, {done['elapsed']:.1f}s spent; reading {n_slices - first} more",
+            f"{tallies[AT_RISK].seen:,} losses, {done['elapsed']:.1f}s spent; "
+            f"reading {n_slices - first} more",
             flush=True,
         )
         if first >= n_slices:
@@ -213,27 +307,32 @@ def main() -> int:
                 ):
                     continue
                 acc, term = event["accession"], event["term"]
-                pair = (acc, term)
-                has_truth = pair in truth_losses
-                committee[
-                    "the truth channel ALSO lost it"
-                    if has_truth
-                    else "the truth channel emitted nothing"
-                ] += 1
-                per_release[(release, "with a truth loss" if has_truth else "alone")] += 1
+                has_truth = (acc, term) in truth_losses
                 before = term in view.state(acc, "truth", ordinal).closed
                 now = term in view.state(acc, "truth", ordinal + 1).closed
-                truthset[
-                    f"truth t0 {'yes' if before else 'no '} -> t1 {'yes' if now else 'no '}"
-                ] += 1
                 held = [
                     g
                     for g in CHANNELS
                     if g != "curated" and term in view.state(acc, g, ordinal + 1).closed
                 ]
-                after["still held by " + (",".join(held) if held else "NOTHING")] += 1
-                seen += 1
-        print(f"  slice {which}: {seen:,} so far, {time.time() - t0:.1f}s", flush=True)
+                for population in _populations_of(event):
+                    tally = tallies[population]
+                    tally.committee[
+                        "the truth channel ALSO lost it"
+                        if has_truth
+                        else "the truth channel emitted nothing"
+                    ] += 1
+                    tally.per_release[(release, "with a truth loss" if has_truth else "alone")] += 1
+                    tally.truthset[
+                        f"truth t0 {'yes' if before else 'no '} -> t1 {'yes' if now else 'no '}"
+                    ] += 1
+                    tally.after["still held by " + (",".join(held) if held else "NOTHING")] += 1
+                    tally.seen += 1
+        print(
+            f"  slice {which}: {tallies[AT_RISK].seen:,} at risk, "
+            f"{tallies[SAME_SEQUENCE].seen:,} read, {time.time() - t0:.1f}s",
+            flush=True,
+        )
         if args.checkpoint is not None:
             _checkpoint(
                 args.checkpoint,
@@ -243,29 +342,21 @@ def main() -> int:
                     "slices_available": len(pieces),
                     "cut": args.cut,
                     "releases": releases,
-                    "seen": seen,
                     "elapsed": round(time.time() - t0, 1),
-                    "committee": dict(committee),
-                    "truthset": dict(truthset),
-                    "after": dict(after),
-                    "per_release": {f"{r}|{w}": n for (r, w), n in per_release.items()},
+                    "populations": {p: t.record() for p, t in tallies.items()},
                 },
             )
 
-    def show(title: str, c: collections.Counter) -> None:
-        print(f"\n=== {title} ===")
-        for key, n in sorted(c.items(), key=lambda kv: -kv[1]):
-            print(f"  {str(key):58s} {n:>9,}  {100 * n / max(seen, 1):6.2f}%")
-
     how = f", resumed at slice {first}" if first else ""
-    print(
-        f"\n### {seen:,} curated retraction losses, cut {args.cut}, releases {releases}, "
-        f"{n_slices} of {len(pieces)} slices{how} ###"
-    )
-    show("is the truth channel in the same committee", committee)
-    show("the term in the truth set, at both ends", truthset)
-    show("who still holds the term after the withdrawal", after)
-    show("per release", per_release)
+    for population, tally in tallies.items():
+        print(
+            f"\n### {population}: {tally.seen:,} curated retraction losses, cut {args.cut}, "
+            f"releases {releases}, {n_slices} of {len(pieces)} slices{how} ###"
+        )
+        _show("is the truth channel in the same committee", tally.committee, tally.seen)
+        _show("the term in the truth set, at both ends", tally.truthset, tally.seen)
+        _show("who still holds the term after the withdrawal", tally.after, tally.seen)
+        _show("per release", tally.per_release, tally.seen)
     print(f"\ntotal {time.time() - t0:.1f}s")
     return 0
 
