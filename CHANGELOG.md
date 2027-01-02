@@ -24,6 +24,30 @@
 
 ### Fixed
 
+- **ADR-D77 quoted one window's shares as the phenomenon's rate, and omitted the one cell
+  that contradicts its conclusion**
+  (`docs/source/adr/D77-a-withdrawn-curated-inference-is-a-world-event.rst`). Audited
+  against all three stores and both committee probes, every store figure it states
+  reproduces, including all twelve shares of the Consequences projection, checked with
+  `shares.classes_per_channel` over `af2ce3b0` against a denominator that did not move, and
+  including the instrument share, which is the same integer and not merely the same
+  percentage in the store before and the store after. Its four committee shares reproduce
+  to the digit too, on the window they were read on. They do not generalise: read over ten
+  releases and forty slices instead of three and six, the committee share goes 10.61 % to
+  21.08 %, both-ends 2.56 % to 0.25 %, and held-by-nothing 92.21 % to 98.97 %. Per release
+  the committee share runs 0.18 % to 26.49 %, and release 175 carries 47.6 % of the
+  original reading at 0.18 % while release 148 carries 42.4 % at 23.79 %, so the pooled
+  figure averaged two releases that disagree by a factor of 132. Depth is not the driver:
+  release 148 read at forty slices instead of six moves 23.79 % to 24.03 %. The record now
+  names its window, and the direction it rests on survives and strengthens. Three smaller
+  corrections ride with it: the truth-set table named three of its four cells and summed to
+  99.98 %, leaving out the 52 cases, 0.02 %, where the term entered the truth set at the
+  very step the curated channel withdrew it, which is the only cell where a measurement
+  arrived to replace the inference and is a direct exception to "it disappears"; the
+  Consequences table's training rows summed to 98.98 % because `unresolved` is a family
+  with no column, now added; and "all four axes" named the four cuts, which the record's
+  own later paragraph takes the trouble to say they are not.
+
 - **The review record reported two grains as one, and divided every share of a cell by a
   denominator that counted neither** (`protea.core.observation_model.review_record`:
   `class_cells`, `UNITS`, and the record's new `statement_cells`). ADR-D78 established that
