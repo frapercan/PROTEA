@@ -26,6 +26,8 @@ from protea.core.knowledge_presence.store import Store
 from protea.core.observation_model import build
 from protea.core.observation_model.files import MANIFEST, ObservationStoreUnverified
 from protea.core.observation_model.review_record import (
+    CLASSES_FIXED_BY_POPULATION,
+    FIXED_CLASS_WARNING,
     OWN_AXIS_WARNING,
     POPULATIONS,
     UNITS,
@@ -33,7 +35,11 @@ from protea.core.observation_model.review_record import (
     review_record,
     write_review_record,
 )
-from protea.core.observation_model.rules import PRIMARY_CLASSES
+from protea.core.observation_model.rules import (
+    PRIMARY_CLASSES,
+    SEQUENCE_STATES,
+    _BY_SEQUENCE,
+)
 from protea.core.observation_model.shares import STATEMENT_GRAIN_EVENTS, SharesRefused
 from protea.core.observation_model.tally import FRAMES
 from tests.helpers import observation_model as scenario
@@ -180,6 +186,40 @@ def test_the_frames_a_population_is_not_observed_on_are_declared_not_silent(
     assert record["populations"]["own_axis_warning"] == OWN_AXIS_WARNING
     in_cells = {(cell["frame"], cell["population"]) for group in GRAIN_OF for cell in record[group]}
     assert in_cells == observed, "the cells and the declared list of what was observed differ"
+
+
+def test_a_class_whose_rule_decides_its_population_is_named_as_such(
+    record: dict[str, Any],
+) -> None:
+    """Three classes hold every pair or none of it in the reading population, by their rule.
+
+    Rule 10 maps a step's sequence state onto a primary class, and the sequence is known at
+    both ends exactly when the protein is in Swiss-Prot at both ends, which is the reading
+    population's own predicate. A reader comparing the share of one of those classes across
+    the populations is reading the denominator and nothing else, so the record names them
+    rather than leaving the coincidence to be noticed.
+
+    What is pinned here is the mapping and not a count. A count of them in this scenario would
+    be zero on both sides and the assertion would pass while saying nothing, whereas the claim
+    is about which classes that rule can produce: if a sequence state is added, renamed or
+    mapped elsewhere, the warning stops being true and this fails.
+    """
+    assert record["populations"]["fixed_class_warning"] == FIXED_CLASS_WARNING
+    named = record["populations"]["fixed_by_population"]
+    assert named == CLASSES_FIXED_BY_POPULATION
+    unknown = sorted(set(named) - set(PRIMARY_CLASSES))
+    assert not unknown, f"the warning names classes the model does not have: {unknown}"
+
+    assert set(_BY_SEQUENCE) == set(SEQUENCE_STATES), (
+        "rule 10 no longer maps every sequence state, so some state reaches another class"
+    )
+    assert set(named) == set(_BY_SEQUENCE.values()), (
+        "the classes named as fixed by the population are no longer the ones rule 10 reads "
+        "the sequence for"
+    )
+    assert _BY_SEQUENCE["same"] == "instrument:signature_release"
+    assert _BY_SEQUENCE["changed"] == "world:sequence_change"
+    assert _BY_SEQUENCE["unknown"] == "unresolved"
 
 
 def test_a_class_with_no_verdicts_is_named_absent_rather_than_dropped(

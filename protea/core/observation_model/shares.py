@@ -26,6 +26,19 @@ because nothing was added. :func:`commensurable` is the refusal the product case
 any code that multiplies, divides or subtracts two shares has to pass them through it
 first, and a comparison that cannot be made is named rather than returned.
 
+**Three classes cannot be compared across the populations even with one denominator each.**
+Rule 10 maps a step's sequence state straight onto a primary class, and the sequence is known
+at both ends exactly when the protein is in Swiss-Prot at both ends, which is half of the
+reading population's predicate and, on the presence store, all of it: the md5 is recorded on
+the Swiss-Prot runs and on no others. So ``instrument:signature_release`` holds every pair of
+itself in the reading population, while ``world:sequence_change`` and ``unresolved`` hold
+none, by their rule rather than by the data. Their counts are comparable across the
+populations, uniquely; their shares differ by the denominator and nothing else.
+:func:`commensurable` refuses the comparison as it refuses any across populations, which is
+why nothing here was ever exposed to it, and
+:data:`protea.core.observation_model.review_record.CLASSES_FIXED_BY_POPULATION` names them so
+a reader meets the reason rather than the refusal alone.
+
 Shares are returned, never printed, and a reading of no rows is an empty reading rather
 than a zero: a population a store does not hold is a refusal, because a silent zero reads
 like an answer.

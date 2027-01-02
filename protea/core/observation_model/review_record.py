@@ -117,6 +117,37 @@ OWN_AXIS_WARNING: Final[str] = (
     "not this record's."
 )
 
+#: The primary classes whose presence in the reading population their own rule decides rather
+#: than the data. Rule 10 of :mod:`protea.core.observation_model.rules` maps a step's sequence
+#: state straight onto a class, and the sequence is known at both ends exactly when the protein
+#: is in Swiss-Prot at both ends, which is the reading population's own predicate. So these
+#: three hold every pair or none of it, whatever a given store happens to contain.
+CLASSES_FIXED_BY_POPULATION: Final[dict[str, str]] = {
+    "instrument:signature_release": (
+        "every pair of it is in the reading population: its rule names it when the sequence is "
+        "known at both ends and unchanged, which is that population's own predicate."
+    ),
+    "world:sequence_change": (
+        "no pair of it is in the reading population: its rule names it when the sequence "
+        "changed over the step, which that population excludes by definition."
+    ),
+    "unresolved": (
+        "no pair of it is in the reading population: its rule names it when the sequence is "
+        "unknown at an end, which is a protein outside Swiss-Prot there."
+    ),
+}
+
+#: Said once beside those classes, because their share read against the other population's
+#: denominator differs by arithmetic and reads as a finding.
+FIXED_CLASS_WARNING: Final[str] = (
+    "The classes listed beside this warning are not measurements that fall inside or outside "
+    "the reading population. Their rule tests that population's own predicate, so their pair "
+    "count is the same in both populations or zero in one of them whatever the store holds, "
+    "and a share of one of them differs between the populations by the denominator alone. "
+    "Their counts may be compared across the populations, uniquely among the classes here; "
+    "their shares may not."
+)
+
 #: What one row of ``attribution_counts`` counts at each of the two grains that file holds:
 #: first as prose for the reader, then as the key a figure is quoted under, so a number
 #: carries its unit in the name it is looked up by. The events sitting at the second grain are
@@ -378,6 +409,8 @@ def review_record(folder: Path) -> dict[str, Any]:
             **POPULATIONS,
             "warning": POPULATION_WARNING,
             "own_axis_warning": OWN_AXIS_WARNING,
+            "fixed_by_population": CLASSES_FIXED_BY_POPULATION,
+            "fixed_class_warning": FIXED_CLASS_WARNING,
             "observed": [
                 {"frame": frame, "population": population}
                 for frame, population in sorted(
@@ -437,6 +470,8 @@ if __name__ == "__main__":
 
 
 __all__ = [
+    "CLASSES_FIXED_BY_POPULATION",
+    "FIXED_CLASS_WARNING",
     "GRAINS",
     "OWN_AXIS_WARNING",
     "POPULATIONS",
