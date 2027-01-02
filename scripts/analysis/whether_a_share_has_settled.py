@@ -38,6 +38,33 @@ SHARES = {
 }
 
 
+AT_RISK = "at_risk"
+
+
+def _view(record: dict, population: str) -> dict:
+    """One population's counters, from either shape a checkpoint line can have.
+
+    A line written before the probe split its counters carries one population at the top
+    level, the one at risk. Asking such a line for the reading population is refused rather
+    than answered with the other population's numbers.
+    """
+    if "populations" in record:
+        return record["populations"][population]
+    if population != AT_RISK:
+        raise SystemExit(
+            f"this checkpoint was written before the probe split its counters by population, "
+            f"so it holds no count for {population}"
+        )
+    return record
+
+
+def _populations_in(record: dict) -> tuple[str, ...]:
+    """The populations a checkpoint carries, in the order the probe writes them."""
+    if "populations" in record:
+        return tuple(record["populations"])
+    return (AT_RISK,)
+
+
 def main() -> int:
     path = sys.argv[1]
     recs = []
@@ -46,14 +73,23 @@ def main() -> int:
             recs.append(json.loads(line))
         except ValueError:
             continue
-    last = recs[-1]
+    for population in _populations_in(recs[-1]):
+        _report(recs, population)
+    return 0
+
+
+def _report(recs: list[dict], population: str) -> None:
+    """Every table of one population, and never a figure of two populations in one row."""
+    head = recs[-1]
+    last = _view(head, population)
     n = last["seen"]
+    print(f"\n##################  population: {population}  ##################")
     print(
-        f"slices {recs[0]['slice']}..{last['slice']} of {last['slices_asked']} asked, "
-        f"{last['slices_available']} available | {n:,} curated retraction losses | "
-        f"{last['elapsed'] / 3600:.2f} h"
+        f"slices {recs[0]['slice']}..{head['slice']} of {head['slices_asked']} asked, "
+        f"{head['slices_available']} available | {n:,} curated retraction losses | "
+        f"{head['elapsed'] / 3600:.2f} h"
     )
-    complete = last["slice"] + 1 == last["slices_asked"]
+    complete = head["slice"] + 1 == head["slices_asked"]
     print(f"the reading is {'COMPLETE' if complete else 'PARTIAL'}")
 
     for field in ("committee", "truthset", "after"):
@@ -64,7 +100,8 @@ def main() -> int:
     print("\n=== has each share stopped moving? ===")
     print(f"  {'share':<44} {'final':>8} {'last 10':>9} {'last 40':>9} {'last 100':>9}")
     for label, (field, key) in SHARES.items():
-        series = [100 * r[field].get(key, 0) / r["seen"] for r in recs if r["seen"]]
+        views = [_view(r, population) for r in recs]
+        series = [100 * v[field].get(key, 0) / v["seen"] for v in views if v["seen"]]
         final = series[-1]
         spans = []
         for w in (10, 40, 100):
@@ -102,7 +139,6 @@ def main() -> int:
         f"    unweighted mean {st.fmean(ps):.4f}  (mass-weighted "
         f"{100 * sum(c for _, _, c in rel) / total:.4f})"
     )
-    return 0
 
 
 if __name__ == "__main__":
