@@ -16,10 +16,13 @@ Context
 
 The observation model lists every event its rules fail to explain, per cell, before
 any reading. That list was generated with the store and had never been read. Read on
-``4ed61ca5`` (mark 211), it holds **4,681 cells** whose pairs sum *exactly* to the
-declared totals on all four axes, so it is every failing cell and not a sample, and
-the ``own_axis`` frame it does not cover turns out to have nothing to cover: those
-2,607,986 pairs are all ``instrument:ontology``.
+``4ed61ca5`` (mark 211), it holds **4,681 cells**, which is the sum of the four cuts'
+lists and not one list of that size: 749 at cut 160, 1,057 at 177, 1,325 at 194 and
+1,550 at 211, the later ones containing the earlier steps again. Their pairs sum
+*exactly* to the declared totals at all four cuts, so it is every failing cell and not a
+sample, and the ``own_axis`` frame it does not cover turns out to have nothing to cover:
+those 2,607,986 pairs are all ``instrument:ontology``, one class and one cell, every one
+of them a truth gain.
 
 It resolves to three causes and a 0.37 % tail:
 
@@ -31,7 +34,9 @@ It resolves to three causes and a 0.37 % tail:
   because that population has a known and unchanged sequence by construction.
 
 The second is one phenomenon with one description, and the store already carries all
-of it. ``cause`` is ``retraction`` in 99.97 %; **94.70 %** carry the
+of it. ``cause`` is ``retraction`` in 99.97 %, 17,565,553 pairs over 11,116 rows, beside
+4,759 pairs of ``negation`` and 367 of ``sequence_changed`` that this class does not
+take; **94.70 %** carry the
 ``bulk_retraction`` flag; each row names an assigner and an evidence code; three
 model-organism databases carry 74.5 % of it (MGI 45.56 %, RGD 20.58 %, TAIR 8.31 %);
 and the codes are exactly ``CURATED_CODES`` and nothing else, led by ISO 69.15 %, RCA
@@ -64,8 +69,27 @@ retraction losses** over releases 148, 175 and 205 on cut 211, six slices of 373
 
 * The truth channel is in the same committee **10.61 %** of the time, not 0 %.
 * The term was **never in the truth set at either end in 86.81 %** of cases, left it
-  at this step in 10.61 %, and sat in it at both ends in 2.56 %.
+  at this step in 10.61 %, sat in it at both ends in 2.56 %, and **entered it at the very
+  step the curated channel withdrew it in 0.02 %**, 52 cases. That fourth cell is the
+  only one where a measurement arrived to replace the inference, and it is named here
+  because a table of three cells summing to 99.98 % reads like a table of all of them.
 * **After the withdrawal no channel holds the term at all in 92.21 %** of cases.
+
+**Those four shares are properties of this window and not rates.** Read wider, over ten
+releases and forty slices rather than three and six, the same probe gives 245,022
+withdrawals and moves every one of them: the committee share 10.61 % to **21.08 %**,
+never-in-truth 86.81 % to 78.66 %, both-ends 2.56 % to 0.25 %, and held-by-nothing
+92.21 % to **98.97 %**. The mixture is why. Per release the committee share runs from
+0.18 % to 26.49 % on the six releases either probe reads more than a thousand of, and
+release 175 alone carries 47.6 % of the reading above at 0.18 % while release 148 carries
+42.4 % at 23.79 %: a pooled 10.61 % is the average of two releases that disagree by a
+factor of 132, and release 175 appears in no other probe. Depth is not the driver, which
+the same release read twice shows: release 148 moves 23.79 % to 24.03 % when its sample
+nearly doubles from six slices to forty. What the wider reading does not touch is the
+direction, and it strengthens the one share the decision rests on: the withdrawn
+statement is held by nothing afterwards in 98.97 % of the wider window against 92.21 %
+here. The figures below are this window's, and the record no longer offers them as the
+phenomenon's.
 
 The 10.61 % appears twice, independently: as the committee figure and as the
 truth-set transition. The built store agrees with both, but the two shares it gives are
@@ -86,8 +110,11 @@ comparison was for: the direction and the order of magnitude, three steps agains
 eighty-five. The arithmetic itself it cannot settle, and this record no longer claims it
 does.
 
-So the statement does **not** survive. It disappears, and in 86.8 % of cases no
-measurement had ever corroborated it.
+So the statement does **not** survive, in every reading of it taken so far. It goes
+unreplaced in 92.21 % of this window and 98.97 % of the wider one, and in 86.8 % of cases
+here no measurement had ever corroborated it. It is not gone in all of them: the 52 cases
+of the fourth cell are a withdrawal a measurement arrived to replace, which is a
+withdrawal working as it should and not a failure of the class.
 
 Decision
 --------
@@ -195,7 +222,12 @@ electronic against 0.33 for those :cite:`skunca2012`.
 Consequences
 ------------
 
-Projected onto the built store's own counts, losses:
+Projected onto the built store's own counts, losses. Every family the table holds is a
+column, so each row sums to 100 %: ``unresolved`` is a family too, and a row of three
+shares that sums to 98.98 % reads like a point gone missing rather than like a fourth
+column left out. It is empty on the reading population because the signature channel's
+``unresolved`` is absent there by construction, which is the same fact the 6.2 % above
+reports.
 
 .. list-table::
    :header-rows: 1
@@ -203,26 +235,41 @@ Projected onto the built store's own counts, losses:
    * - population
      - instrument
      - world
+     - unresolved
      - unattributed
    * - reading, before
      - 81.15 %
      - 10.03 %
+     - none
      - 8.82 %
    * - reading, after
      - 81.15 %
      - 18.71 %
+     - none
      - **0.14 %**
    * - training, before
      - 63.27 %
      - 16.06 %
+     - 1.03 %
      - 19.65 %
    * - training, after
      - 63.27 %
      - 35.58 %
+     - 1.03 %
      - **0.12 %**
 
 The failure review list loses 39.2 % of its pairs on the training population and
 20.6 % on the reading one, where the tier gate dominates what is left.
+
+**The projection was checked against the store built from this decision, and all twelve
+shares are exact.** Read with ``shares.classes_per_channel`` over ``af2ce3b0``, whose
+vocabulary carries this class, the loss pairs give 81.1497 %, 18.7069 % and 0.1434 % on
+the reading population and 63.2689 %, 35.5800 %, 1.0269 % and 0.1242 % on the training
+one, each to the digits quoted above, against a denominator that did not move: 54,057,447
+and 89,970,088 loss pairs in the store before and the store after. The instrument share
+is exact in the strongest sense available, the same integer and not the same percentage,
+43,867,433 and 56,923,049 pairs in both, so "it moves the instrument share by zero" is a
+count and not a rounding.
 
 **The store must be rebuilt, and is not rebuilt here.** ``rules.py`` is in the
 builder closure, so invariant 28 refuses to load ``4ed61ca5`` against this revision:
