@@ -25,6 +25,15 @@ later one.
 ``slices`` takes ``pieces[0:slices]`` of the accession order, so it is a prefix and never a
 sample, and the two readings above are on different bands and different prefixes.
 
+**A resumed run is exact and not an approximation.** Every slice is independent: ``pieces``
+is a partition of the accession order, the view is rebuilt per slice, each accession is
+counted in the one slice that holds it, and the only state crossing slices is four additive
+counters. So continuing a killed run from its checkpoint and adding the remaining slices
+gives the same counts as one uninterrupted run, which is why ``--resume`` exists rather than
+a flag to re-read a prefix already read. It refuses a checkpoint whose cut, releases or
+slice count are not this invocation's, because two prefixes of different windows added
+together are a number belonging to neither.
+
 **Neither reading is the phenomenon's, and a third run cannot fix that by being longer.**
 The two above differ in release set and in depth at once. Audited on 2027-01-02, the
 release set is what moves the figures and depth is not: per release the truth-channel share
@@ -37,7 +46,7 @@ convergence series: the reader can see at which prefix each share stops moving i
 taking the last one on faith. A share that never stops moving is a share of the window.
 
 Usage: committee_behind_a_retraction.py <presence> <obo> <cut>
-       <releases, comma separated> <slices> [--checkpoint PATH]
+       <releases, comma separated> <slices> [--checkpoint PATH] [--resume PATH]
 """
 
 from __future__ import annotations
@@ -71,6 +80,42 @@ def _checkpoint(path: Path, record: dict) -> None:
         os.fsync(handle.fileno())
 
 
+def _read_checkpoint(path: Path, cut: int, releases: list[int], asked: int) -> dict:
+    """Return the last whole record of a checkpoint, refusing one of another window.
+
+    The last line of a killed run can be torn, so only lines that parse are taken and the
+    last of those is the state to continue from. The refusals matter more than the reading:
+    adding slices of one window to counters of another makes a total that is not the sum of
+    its parts, which is the one thing every reading here is built to refuse.
+    """
+    records = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            records.append(json.loads(line))
+        except ValueError:
+            continue
+    if not records:
+        raise SystemExit(f"{path} holds no whole record to resume from")
+    last = records[-1]
+    for name, mine, theirs in (
+        ("cut", cut, last["cut"]),
+        ("releases", releases, last["releases"]),
+        ("slices", asked, last["slices_asked"]),
+    ):
+        if mine != theirs:
+            raise SystemExit(
+                f"refusing to resume {path}: it was written for {name} {theirs}, "
+                f"this run asks for {mine}"
+            )
+    for field in ("committee", "truthset", "after", "per_release"):
+        if sum(last[field].values()) != last["seen"]:
+            raise SystemExit(
+                f"refusing to resume {path}: its {field} sums to "
+                f"{sum(last[field].values())}, not the {last['seen']} losses it records"
+            )
+    return last
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("presence", type=Path, help="the knowledge presence store folder")
@@ -90,7 +135,15 @@ def main() -> int:
         default=None,
         help="write one JSON object per slice here, each carrying every counter so far",
     )
+    parser.add_argument(
+        "--resume",
+        type=Path,
+        default=None,
+        help="continue the run this checkpoint records, reading only the slices it is missing",
+    )
     args = parser.parse_args()
+    if args.resume is not None and args.checkpoint is None:
+        args.checkpoint = args.resume
     releases = [int(a) for a in args.releases.split(",")]
     n_slices = args.slices
     t0 = time.time()
@@ -114,7 +167,27 @@ def main() -> int:
     after: collections.Counter[str] = collections.Counter()
     per_release: collections.Counter[tuple[int, str]] = collections.Counter()
     seen = 0
-    for which in range(n_slices):
+    first = 0
+    if args.resume is not None:
+        done = _read_checkpoint(args.resume, args.cut, releases, n_slices)
+        first = done["slice"] + 1
+        seen = done["seen"]
+        committee.update(done["committee"])
+        truthset.update(done["truthset"])
+        after.update(done["after"])
+        for key, n in done["per_release"].items():
+            release, _, where = key.partition("|")
+            per_release[(int(release), where)] += n
+        t0 -= done["elapsed"]
+        print(
+            f"resumed from {args.resume}: slices 0..{done['slice']} already read, "
+            f"{seen:,} losses, {done['elapsed']:.1f}s spent; reading {n_slices - first} more",
+            flush=True,
+        )
+        if first >= n_slices:
+            print("nothing left to read: the checkpoint already holds every slice asked for")
+            return 0
+    for which in range(first, n_slices):
         piece = pieces[which]
         secondaries = sorted(
             {s for o in range(args.cut + 1) for a in piece for s in links.get(o, {}).get(a, ())}
@@ -184,9 +257,10 @@ def main() -> int:
         for key, n in sorted(c.items(), key=lambda kv: -kv[1]):
             print(f"  {str(key):58s} {n:>9,}  {100 * n / max(seen, 1):6.2f}%")
 
+    how = f", resumed at slice {first}" if first else ""
     print(
         f"\n### {seen:,} curated retraction losses, cut {args.cut}, releases {releases}, "
-        f"{n_slices} of {len(pieces)} slices ###"
+        f"{n_slices} of {len(pieces)} slices{how} ###"
     )
     show("is the truth channel in the same committee", committee)
     show("the term in the truth set, at both ends", truthset)

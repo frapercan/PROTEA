@@ -4,6 +4,20 @@
 
 ### Added
 
+- **The committee probe resumes from its checkpoint instead of re-reading what it has
+  already read** (`scripts/analysis/committee_behind_a_retraction.py`, `--resume`). A power
+  cut killed the complete reading of the cut-211 axis at slice 279 of 373, four hours and
+  twenty-six minutes in. The checkpoint survived whole, because it is fsynced per line, but
+  the run had no way to use it and finishing meant spending those four hours again to reach
+  the last 94 slices. Resuming is exact here and not an approximation: the accession order
+  is partitioned into slices, the view is rebuilt for each, every accession is counted in
+  the one slice that holds it, and the only state crossing slices is four additive
+  counters, so a continued run produces the same counts as an uninterrupted one. The flag
+  reads the last whole record, tolerating a torn final line, seeds the counters from it and
+  starts at the next slice. It refuses a checkpoint written for another cut, other releases
+  or another slice count, and one whose counters do not sum to the losses it records, since
+  slices of one window added to counters of another make a total belonging to neither.
+
 - **The committee probe records its convergence, one line per slice**
   (`scripts/analysis/committee_behind_a_retraction.py`, `--checkpoint`). Three readings of
   the same probe now exist and none of them agrees with the others: 10.61 % of withdrawals
