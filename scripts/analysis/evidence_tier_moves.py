@@ -34,6 +34,24 @@ That agreement is the measurement behind reading a tier move at a grain of its o
 is on another row of the same step, not missing. ``slices`` takes ``pieces[0:slices]`` of the
 accession order, so it is a prefix and never a sample.
 
+**Every reading before 2027-01-02 answered for one population and did not say so.** The loop
+restricts each step to the accessions that are truth-only members at the earlier end, which
+is ``at_risk``, the population a model is trained on, while every event it reads already
+carries ``swissprot_same_sequence``, the reading population the measurement contract states
+its figures on. It now counts each tier event into the populations it belongs to and reports
+a full set of tables for each. The two are never summed and never share a row.
+
+The tier move is much less rare in the reading population than a curated withdrawal is: over
+the first three slices of releases 148 and 205 it is 288 of 876, **32.9 %**, against about two
+per cent for curated retraction losses on a short prefix. That is what one expects of an
+event that happens on curated and reviewed entries, which skew towards Swiss-Prot, and it
+means a prefix reading of this probe is less lopsided than a prefix reading of the committee
+one. It is still a prefix.
+
+Inside this probe the reading population is a subset of the one at risk, because the loop only
+ever looks at truth-only members at the earlier end. **That does not make the two populations
+nested**, and nothing here may be read as saying they are.
+
 Usage: evidence_tier_moves.py <presence> <ontology history> <obo> <cut>
        <releases, comma separated> <slices>
 """
@@ -42,8 +60,10 @@ from __future__ import annotations
 
 import argparse
 import collections
+import dataclasses
 import time
 from pathlib import Path
+from typing import Final
 
 from protea.core.knowledge_presence import counts
 from protea.core.knowledge_presence.events import TIER, SliceView, transition
@@ -62,6 +82,41 @@ from protea.core.observation_model.rules import attribute
 
 TIER_NAME = {0: "truth", 1: "curated", 2: "phylogenetic", 3: "electronic", 4: "no_data"}
 TIER_EVENTS = ("evidence_upgrade", "evidence_downgrade")
+
+AT_RISK: Final[str] = "at_risk"
+SAME_SEQUENCE: Final[str] = "swissprot_same_sequence"
+POPULATIONS: Final[tuple[str, ...]] = (AT_RISK, SAME_SEQUENCE)
+
+
+@dataclasses.dataclass
+class Tally:
+    """One population's six tables, its examples, and the tier events they were built from."""
+
+    moves: collections.Counter[str] = dataclasses.field(default_factory=collections.Counter)
+    company: collections.Counter[str] = dataclasses.field(default_factory=collections.Counter)
+    explained: collections.Counter[str] = dataclasses.field(default_factory=collections.Counter)
+    classes: collections.Counter[str] = dataclasses.field(default_factory=collections.Counter)
+    own: collections.Counter[str] = dataclasses.field(default_factory=collections.Counter)
+    where: collections.Counter[str] = dataclasses.field(default_factory=collections.Counter)
+    lone: list[str] = dataclasses.field(default_factory=list)
+    seen: int = 0
+
+
+def _populations_of(event: dict) -> tuple[str, ...]:
+    """The populations one event belongs to, both of them when the protein is in the reading
+    set: this probe only ever looks at truth-only members at the earlier end, so here the
+    reading population is a subset of the one at risk. That is a property of this probe's
+    scope and not of the two populations, which are not nested in general."""
+    if event[SAME_SEQUENCE]:
+        return POPULATIONS
+    return (AT_RISK,)
+
+
+def _show(title: str, counter: collections.Counter, total: int, width: int = 62) -> None:
+    """One table, largest first, each row as a share of its own population's tier events."""
+    print(f"\n=== {title} ===")
+    for key, n in sorted(counter.items(), key=lambda kv: -kv[1]):
+        print(f"  {str(key):{width}s} {n:>9,}  {100 * n / max(total, 1):6.2f}%")
 
 
 def main() -> int:
@@ -97,15 +152,8 @@ def main() -> int:
         flush=True,
     )
 
-    moves: collections.Counter[str] = collections.Counter()
-    company: collections.Counter[str] = collections.Counter()
-    explained: collections.Counter[str] = collections.Counter()
-    classes: collections.Counter[str] = collections.Counter()
-    own: collections.Counter[str] = collections.Counter()
-    where: collections.Counter[str] = collections.Counter()
-    lone: list[str] = []
+    tallies = {population: Tally() for population in POPULATIONS}
     events_seen = 0
-    tiers_seen = 0
     for which in range(n_slices):
         piece = pieces[which]
         secondaries = sorted(
@@ -139,22 +187,27 @@ def main() -> int:
                 for event, found in group:
                     if event["event"] not in TIER_EVENTS:
                         continue
-                    tiers_seen += 1
+                    here = [tallies[name] for name in _populations_of(event)]
+                    for tally in here:
+                        tally.seen += 1
                     was, now = event["tier_from"], event["tier_to"]
-                    moves[f"{TIER_NAME[was]:13s} -> {TIER_NAME[now]}"] += 1
-                    own[f"{found.primary} (rule {found.first_rule})"] += 1
+                    for tally in here:
+                        tally.moves[f"{TIER_NAME[was]:13s} -> {TIER_NAME[now]}"] += 1
+                        tally.own[f"{found.primary} (rule {found.first_rule})"] += 1
                     others = [
                         (other, verdict)
                         for other, verdict in group
                         if other is not event and other["event"] not in TIER_EVENTS
                     ]
                     names = sorted({o["event"] for o, _v in others})
-                    company["+".join(names) if names else "NOTHING ELSE"] += 1
+                    for tally in here:
+                        tally.company["+".join(names) if names else "NOTHING ELSE"] += 1
                     changes = [
                         (o, v) for o, v in others if o["event"] in ("gain", "loss", "censored")
                     ]
                     if not changes:
-                        explained["no gain, loss or censored of the same pair"] += 1
+                        for tally in here:
+                            tally.explained["no gain, loss or censored of the same pair"] += 1
                         held = {
                             end: sorted(
                                 g
@@ -163,58 +216,64 @@ def main() -> int:
                             )
                             for end, o in (("t0", ordinal), ("t1", ordinal + 1))
                         }
-                        lone.append(
+                        example = (
                             f"{event['accession']} {event['term']} {event['event']} "
                             f"{TIER_NAME[was]}->{TIER_NAME[now]} on {event['group']} "
                             f"step {event['earlier']}->{event['later']} "
                             f"aspect {event['aspect']} | t0 {held['t0']} | t1 {held['t1']} "
                             f"| others {sorted((o['event'], o['group']) for o, _v in others)}"
                         )
+                        for tally in here:
+                            tally.lone.append(example)
                     elif any(
                         not v.primary.startswith(("unattributed", "unresolved"))
                         for _o, v in changes
                     ):
-                        explained["a gain/loss of the same pair IS explained"] += 1
+                        for tally in here:
+                            tally.explained["a gain/loss of the same pair IS explained"] += 1
                     else:
-                        explained["a gain/loss of the same pair, itself unexplained"] += 1
+                        for tally in here:
+                            tally.explained["a gain/loss of the same pair, itself unexplained"] += 1
                     for other, verdict in changes:
-                        classes[
-                            f"{other['event']:9s} on {other['group']:26s} {verdict.primary}"
-                        ] += 1
+                        for tally in here:
+                            tally.classes[
+                                f"{other['event']:9s} on {other['group']:26s} {verdict.primary}"
+                            ] += 1
                     moved = {TIER_NAME[was], TIER_NAME[now]}
                     hit = {
                         "electronic" if TIER[o["group"]] == 3 else o["group"] for o, _v in changes
                     }
-                    where[
+                    verdict_where = (
                         "the channel whose tier moved emitted it"
                         if hit & moved
                         else ("another channel emitted it" if hit else "nobody emitted it")
-                    ] += 1
+                    )
+                    for tally in here:
+                        tally.where[verdict_where] += 1
         print(
-            f"  slice {which}: {tiers_seen:,} tier events of {events_seen:,}, "
+            f"  slice {which}: {tallies[AT_RISK].seen:,} at risk, "
+            f"{tallies[SAME_SEQUENCE].seen:,} read, of {events_seen:,} events, "
             f"{time.time() - t0:.1f}s",
             flush=True,
         )
 
-    def show(title: str, counter: collections.Counter, width: int = 62) -> None:
-        print(f"\n=== {title} ===")
-        for key, n in sorted(counter.items(), key=lambda kv: -kv[1]):
-            print(f"  {str(key):{width}s} {n:>9,}  {100 * n / max(tiers_seen, 1):6.2f}%")
-
-    print(
-        f"\n### {tiers_seen:,} tier events of {events_seen:,} events, cut {args.cut}, "
-        f"releases {releases}, {n_slices} of {len(pieces)} slices ###"
-    )
-    show("the tier move", moves)
-    show("what the tier event itself was given", own)
-    show("what else the same (protein, term) emitted at the step", company)
-    show("is the same pair's presence change explained", explained)
-    show("which channel reported the presence change", where)
-    show("the co-located gains and losses, by channel and class", classes, 76)
-    if lone:
-        print(f"\n=== every tier event standing alone ({len(lone)}) ===")
-        for line in lone[:40]:
-            print(f"  {line}")
+    for population, tally in tallies.items():
+        print(
+            f"\n### {population}: {tally.seen:,} tier events of {events_seen:,} events, "
+            f"cut {args.cut}, releases {releases}, {n_slices} of {len(pieces)} slices ###"
+        )
+        _show("the tier move", tally.moves, tally.seen)
+        _show("what the tier event itself was given", tally.own, tally.seen)
+        _show("what else the same (protein, term) emitted at the step", tally.company, tally.seen)
+        _show("is the same pair's presence change explained", tally.explained, tally.seen)
+        _show("which channel reported the presence change", tally.where, tally.seen)
+        _show(
+            "the co-located gains and losses, by channel and class", tally.classes, tally.seen, 76
+        )
+        if tally.lone:
+            print(f"\n=== every tier event standing alone ({len(tally.lone)}) ===")
+            for line in tally.lone[:40]:
+                print(f"  {line}")
     print(f"\ntotal {time.time() - t0:.1f}s")
     return 0
 
