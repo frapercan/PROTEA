@@ -5,9 +5,10 @@ one denominator, under one filter. The record these tests cover carries all five
 a verified store, so the four that a quoted figure leaves out can be recovered. What is checked
 here is not that the arithmetic runs: it is that the record cannot quietly say something false.
 It exists only for a store whose every file hashes as recorded; its counts agree with the
-build's own, reached down a second code path that pools one key differently; it never pools the
-two populations nor the two frames; a class with no verdicts is named as absent rather than
-dropped; and a share of nothing is not written as zero, nor a small share rounded into one.
+build's own, reached down a second code path that pools two keys differently; it never pools the
+two populations, the two frames, nor the two grains that ADR-D78 found in one file; a class with
+no rows is named as absent rather than dropped; and a share of nothing is not written as zero,
+nor a small share rounded into one.
 """
 
 from __future__ import annotations
@@ -27,17 +28,22 @@ from protea.core.observation_model.files import MANIFEST, ObservationStoreUnveri
 from protea.core.observation_model.review_record import (
     OWN_AXIS_WARNING,
     POPULATIONS,
+    UNITS,
     class_cells,
     review_record,
     write_review_record,
 )
 from protea.core.observation_model.rules import PRIMARY_CLASSES
+from protea.core.observation_model.shares import STATEMENT_GRAIN_EVENTS, SharesRefused
 from protea.core.observation_model.tally import FRAMES
 from tests.helpers import observation_model as scenario
 
 ROOT = Path(__file__).resolve().parents[1]
 #: The scenario's instances, in the order the build reads them.
 CUTS = (183, 194)
+#: The record's two sets of class cells and the grain each one is read at. One file holds both,
+#: so every check that walks the cells has to walk both and keep their counts apart.
+GRAIN_OF: dict[str, str] = {"channel_verdict_cells": "channel", "statement_cells": "statement"}
 
 
 def _counts_rows(folder: Path) -> list[dict[str, Any]]:
@@ -102,22 +108,27 @@ def test_a_record_exists_only_for_a_store_whose_every_file_hashes_as_recorded(
         review_record(tampered)
 
 
-def test_pooling_the_frames_reproduces_the_count_the_build_reported(
+def test_pooling_the_frames_and_the_grains_reproduces_the_count_the_build_reported(
     built: tuple[Path, dict[str, Any]], record: dict[str, Any]
 ) -> None:
-    """The same counts down two code paths, one of which pools a key the other separates.
+    """The same counts down two code paths, one of which pools two keys the other separates.
 
-    ``pairs_by_population_and_class`` groups by population and class over both frames together;
-    the record groups by instance, frame, population and class. Neither calls the other, so
-    pooling the record's frames and instances must land on the build's own numbers for the
-    agreement to mean anything.
+    ``pairs_by_population_and_class`` groups by population and class over both frames and both
+    grains together; the record groups by instance, frame, population, grain and class. Neither
+    calls the other, so pooling the record's frames, instances and grains must land on the
+    build's own numbers for the agreement to mean anything.
+
+    Pooling both sets of cells here is also what proves the split is a partition: a row dropped
+    from one set without landing in the other, or counted in both, shows up as a disagreement
+    with a number neither set produced.
     """
     _folder, summary = built
     pooled: dict[str, dict[str, int]] = {}
-    for cell in record["channel_verdict_cells"]:
-        into = pooled.setdefault(cell["population"], {})
-        for name, counts in cell["by_primary_class"].items():
-            into[name] = into.get(name, 0) + counts["channel_verdicts"]
+    for group, grain in GRAIN_OF.items():
+        for cell in record[group]:
+            into = pooled.setdefault(cell["population"], {})
+            for name, counts in cell["by_primary_class"].items():
+                into[name] = into.get(name, 0) + counts[UNITS[grain][1]]
 
     reported: dict[str, dict[str, int]] = {}
     for instance in summary["instances"].values():
@@ -142,13 +153,18 @@ def test_the_protein_steps_of_each_instance_are_the_ones_the_build_reported(
         assert instance["unresolved_pairs"] == told["unresolved_pairs"]
 
 
-def test_no_cell_pools_the_two_populations_or_the_two_frames(record: dict[str, Any]) -> None:
-    """Each cell is one instance, one frame and one population, and says so on its face."""
-    for group in ("channel_verdict_cells", "transition_cells"):
+def test_no_cell_pools_the_two_populations_the_two_frames_or_the_two_grains(
+    record: dict[str, Any],
+) -> None:
+    """Each cell is one instance, one frame, one population and one grain, and says so."""
+    for group in (*GRAIN_OF, "transition_cells"):
         seen = set()
         for cell in record[group]:
             assert cell["population"] in POPULATIONS, cell["population"]
             assert cell["frame"] in FRAMES, cell["frame"]
+            if group in GRAIN_OF:
+                assert cell["grain"] == GRAIN_OF[group], (group, cell["grain"])
+                assert cell["counts"] == UNITS[cell["grain"]][0]
             key = (cell["instance"], cell["frame"], cell["population"])
             assert key not in seen, f"{group} holds {key} twice"
             seen.add(key)
@@ -162,7 +178,7 @@ def test_the_frames_a_population_is_not_observed_on_are_declared_not_silent(
     observed = {(pair["frame"], pair["population"]) for pair in record["populations"]["observed"]}
     assert ("own_axis", "swissprot_same_sequence") not in observed
     assert record["populations"]["own_axis_warning"] == OWN_AXIS_WARNING
-    in_cells = {(cell["frame"], cell["population"]) for cell in record["channel_verdict_cells"]}
+    in_cells = {(cell["frame"], cell["population"]) for group in GRAIN_OF for cell in record[group]}
     assert in_cells == observed, "the cells and the declared list of what was observed differ"
 
 
@@ -170,23 +186,27 @@ def test_a_class_with_no_verdicts_is_named_absent_rather_than_dropped(
     record: dict[str, Any],
 ) -> None:
     """Present plus absent is every class, so a missing name is never an unanswered question."""
-    for cell in record["channel_verdict_cells"]:
-        named = set(cell["by_primary_class"]) | set(cell["absent_classes"])
-        assert named == set(PRIMARY_CLASSES), cell["instance"]
-        assert not set(cell["by_primary_class"]) & set(cell["absent_classes"])
-        assert all(counts["channel_verdicts"] > 0 for counts in cell["by_primary_class"].values())
+    for group, grain in GRAIN_OF.items():
+        unit = UNITS[grain][1]
+        for cell in record[group]:
+            named = set(cell["by_primary_class"]) | set(cell["absent_classes"])
+            assert named == set(PRIMARY_CLASSES), (group, cell["instance"])
+            assert not set(cell["by_primary_class"]) & set(cell["absent_classes"])
+            assert all(counts[unit] > 0 for counts in cell["by_primary_class"].values())
 
 
 def test_a_share_is_never_written_as_a_zero_it_does_not_mean(record: dict[str, Any]) -> None:
     """Zero is reserved for zero: a share of nothing is absent, and a small one stays small."""
-    for cell in record["channel_verdict_cells"]:
-        assert cell["n"] == sum(
-            counts["channel_verdicts"] for counts in cell["by_primary_class"].values()
-        )
-        for name, counts in cell["by_primary_class"].items():
-            share = counts["share_of_channel_verdicts"]
-            assert share is not None and share > 0, f"{name} has verdicts and no share"
-            assert share == counts["channel_verdicts"] / cell["n"]
+    for group, grain in GRAIN_OF.items():
+        unit = UNITS[grain][1]
+        for cell in record[group]:
+            assert cell["n"] == sum(counts[unit] for counts in cell["by_primary_class"].values()), (
+                group
+            )
+            for name, counts in cell["by_primary_class"].items():
+                share = counts[f"share_of_{unit}"]
+                assert share is not None and share > 0, f"{name} has {unit} and no share"
+                assert share == counts[unit] / cell["n"]
     for cell in record["transition_cells"]:
         assert cell["n"] == sum(counts["transitions"] for counts in cell["by_event"].values())
         assert cell["channel_verdicts_per_transition"] >= 1, "a transition drew no verdict"
@@ -231,3 +251,85 @@ def test_the_record_is_written_under_the_mark_it_is_of(
     assert written["read"]["knowledge_presence_manifest_sha256"]
     assert written == review_record(folder), "the written record is not the derived one"
     assert (folder / MANIFEST).is_file()
+
+
+class TestOneFileHoldsTwoGrainsAndTheRecordKeepsThemApart:
+    """ADR-D78 found a second grain inside ``attribution_counts``, and this is the consequence.
+
+    A tier move is written once per (protein, term); every other event once per channel that
+    held the term. A cell holding both reports an ``n`` that counts neither and divides every
+    class in it by that number, which is the one error this record exists to prevent. What is
+    checked here is that the two sets of cells partition the table, that each names its own
+    grain and quotes its figures under a key carrying the unit, and that a cell of both grains
+    is refused rather than returned.
+    """
+
+    def test_the_two_sets_of_cells_partition_the_table(
+        self, built: tuple[Path, dict[str, Any]], record: dict[str, Any]
+    ) -> None:
+        """Every row lands in exactly one set, and the two add up to the table they came from."""
+        folder, _summary = built
+        rows = _counts_rows(folder)
+        assert rows, "the scenario attributed nothing, so the partition proved nothing"
+        in_table = sum(row["pairs"] for row in rows)
+        in_cells = sum(cell["n"] for group in GRAIN_OF for cell in record[group])
+        assert in_cells == in_table, "the two sets of cells are not the table"
+        for group, grain in GRAIN_OF.items():
+            assert record[group], f"{group} is empty, so its side of the split is untested"
+            at_grain = sum(
+                row["pairs"]
+                for row in rows
+                if (row["event"] in STATEMENT_GRAIN_EVENTS) == (grain == "statement")
+            )
+            assert sum(cell["n"] for cell in record[group]) == at_grain, group
+
+    def test_a_statement_cell_holds_the_tier_moves_and_a_channel_cell_holds_none(
+        self, built: tuple[Path, dict[str, Any]], record: dict[str, Any]
+    ) -> None:
+        """Named by the event, so the split cannot drift from the events it is a split of."""
+        folder, _summary = built
+        moves: dict[tuple[Any, ...], int] = {}
+        others: dict[tuple[Any, ...], int] = {}
+        for row in _counts_rows(folder):
+            into = moves if row["event"] in STATEMENT_GRAIN_EVENTS else others
+            key = (row["instance"], row["frame"], row["population"])
+            into[key] = into.get(key, 0) + row["pairs"]
+        assert moves, "the scenario has no tier move, so this check is vacuous"
+        for group, expected in (("statement_cells", moves), ("channel_verdict_cells", others)):
+            got = {
+                (cell["instance"], cell["frame"], cell["population"]): cell["n"]
+                for cell in record[group]
+            }
+            assert got == expected, group
+
+    def test_the_unit_is_in_the_key_a_figure_is_quoted_under(self, record: dict[str, Any]) -> None:
+        """A number looked up here carries its unit in its own name, not in prose beside it."""
+        assert UNITS == {
+            "channel": ("channel verdicts", "channel_verdicts"),
+            "statement": ("statements", "statements"),
+        }
+        for group, grain in GRAIN_OF.items():
+            prose, unit = UNITS[grain]
+            other = next(name for key, (_, name) in UNITS.items() if key != grain)
+            for cell in record[group]:
+                assert cell["counts"] == prose
+                for counts in cell["by_primary_class"].values():
+                    assert set(counts) == {unit, "proteins", f"share_of_{unit}"}
+                    assert other not in counts or other == unit
+
+    def test_a_cell_of_both_grains_is_refused_rather_than_returned(
+        self, built: tuple[Path, dict[str, Any]]
+    ) -> None:
+        """The refusal is the point: a grain this reader does not know is not quietly pooled."""
+        folder, _summary = built
+        rows = _counts_rows(folder)
+        for grain in ("both", "pair", "", "CHANNEL"):
+            with pytest.raises(SharesRefused) as refused:
+                class_cells(rows, PRIMARY_CLASSES, grain)
+            assert "counts neither" in str(refused.value)
+
+    def test_the_record_says_the_file_holds_two_grains(self, record: dict[str, Any]) -> None:
+        """The sentence travels with the figures, because a count is not interpretable alone."""
+        said = record["grains"]["attribution_counts.parquet"]
+        assert "two grains" in said and "tier move" in said
+        assert "a count of one of them is not a count of the other" in said

@@ -33,14 +33,20 @@ share of the other. Every cell of the record names the one it belongs to, and ce
 of different populations are not comparable even where they carry the same class
 name.
 
-**The grains are never compared.** ``attribution_counts.parquet`` holds one row per
-channel verdict, so the same ``(protein, term)`` movement appears once for every
-channel that held the term: its pairs add up to channel verdicts, not to
-transitions. ``attribution_joint_counts.parquet`` holds one row per transition with
-the whole committee its channels formed, so its transitions add up to transitions. A
-share taken from the first and a share taken from the second are shares of different
-things. The record says which on every figure, and reports the mean number of
-channel verdicts a transition drew, which is the only honest bridge between the two.
+**The grains are never compared, and one file holds two of them.**
+``attribution_counts.parquet`` holds one row per channel verdict for every event but a
+tier move, so the same ``(protein, term)`` movement appears once for every channel that
+held the term. A tier move is held once per ``(protein, term)`` instead, which is what
+ADR-D78 found, so that one file carries two grains and a count of one of them is not a
+count of the other. The record reports them as two sets of cells with two denominators:
+a set holding both would report an ``n`` that counts neither and would divide every
+class in it by that number, which is the one confusion this record exists to prevent.
+``attribution_joint_counts.parquet`` holds one row per transition with the whole
+committee its channels formed, so its transitions add up to transitions. A share taken
+from any one of the three grains and a share taken from another are shares of different
+things. The record says which on every figure, puts the unit in the key each figure is
+quoted under, and reports the mean number of channel verdicts a transition drew, which
+is the only honest bridge between the channel grain and the transition grain.
 
 **The own-axis frame is observed on the training population alone.** No own-axis
 figure can be read on the reading population. The record declares which frame and
@@ -62,7 +68,7 @@ and a zero there would read as "none of them" rather than "there were none".
 
 A share is unrounded. Rounding is choosing how many of a share's digits matter, and
 this record is not the place that choice belongs: rounded to four places, the
-thirteen ``instrument:identity`` verdicts of one cell of 22,662,777 read as ``0.0``,
+thirteen ``instrument:identity`` verdicts of one cell of 19,803,966 read as ``0.0``,
 which says none and means thirteen. The share is in any case derivable from the
 value and the ``n`` beside it, both exact integers, so it is a convenience and not
 the figure.
@@ -80,18 +86,18 @@ truth is that the code which built it had no such class. The record names, in
 reader never has to know which case they are holding.
 
 What the two stores show side by side is worth more than either alone. At cut 211 on
-the training population's ``cut_axis`` frame, both record ``n`` = 77,664,340 channel
-verdicts, the same number to the unit. What moved is how they are named: 56,604
-``unattributed`` verdicts in ``af2ce3b0`` are 14,799 ``world:no_data_declared``, 33,239
-``world:no_data_withdrawn`` and 8,566 still ``unattributed`` in ``ed8b0263``, and the
-three sum to the 56,604 exactly. The rebuild reclassified; it neither added an event
-nor lost one.
+the training population's ``cut_axis`` frame, both record 69,849,651 channel verdicts
+and 7,814,689 statements, the same number to the unit at both grains. What moved is how
+they are named: 56,604 ``unattributed`` channel verdicts in ``af2ce3b0`` are 14,799
+``world:no_data_declared``, 33,239 ``world:no_data_withdrawn`` and 8,566 still
+``unattributed`` in ``ed8b0263``, and the three sum to the 56,604 exactly. The rebuild
+reclassified; it neither added an event nor lost one.
 
-The record's per-class counts are cut one key finer than the build's own per-instance
-log line, which pools the two frames. Neither function calls the other, so pooling
-the record's frames must land exactly on the build's numbers, and a test asserts that
-it does. Agreement reached down two code paths is evidence; agreement reached by
-calling one helper twice is not.
+The record's per-class counts are cut two keys finer than the build's own per-instance
+log line, which pools the two frames and the two grains. Neither function calls the
+other, so pooling both of the record's extra keys must land exactly on the build's
+numbers, and a test asserts that it does. Agreement reached down two code paths is
+evidence; agreement reached by calling one helper twice is not.
 
 The record
 ----------
