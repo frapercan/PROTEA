@@ -91,8 +91,10 @@ said the wider reading strengthened the share the decision rests on; the whole a
 since been read and it does not, which the next paragraphs state.
 
 **The whole axis has been read.** All 85 steps and all 373 slices of cut 211,
-**4,848,574 curated retraction losses**, 6.17 hours, in a run a power cut interrupted at
-slice 279 and a resume finished from its per-slice checkpoint. Against the window above the
+**4,848,574 curated retraction losses of the training population**, 6.17 hours, in a run a
+power cut interrupted at slice 279 and a resume finished from its per-slice checkpoint. Every
+figure in this paragraph and the four that follow it is the training population's, which this
+record did not say when it first wrote them and which the reading below makes necessary. Against the window above the
 committee share goes 10.61 % to **9.70 %**, never-in-truth 86.81 % to 82.08 %, both-ends
 2.56 % to **7.82 %**, the fourth cell 0.02 % to **0.41 %**, and held-by-nothing 92.21 % to
 **75.78 %**.
@@ -168,7 +170,11 @@ at 5.67 %. Over the 83 releases carrying at least a thousand withdrawals the med
 **3.74 %** and the unweighted mean 5.90 %, against the mass-weighted 9.70 %. So *of all
 curated withdrawals on this axis, 9.7 % coincide with a truth loss* is true, and *a curated
 withdrawal coincides with a truth loss 9.7 % of the time* is false: the release in the middle
-is at 3.74 %, and the spread runs from 0.16 % to 27.26 %.
+is at 3.74 %, and the spread runs from 0.16 % to 27.26 %. **One release carries three
+quarters of the level as well as a third of the mass**: remove 148, the step to GOA
+2015-11-10, and the committee share of the remaining 3,205,424 withdrawals is
+**2.3566 %**, below the median of its own releases. The 9.70 % is that release and a
+background of about two and a third per cent.
 
 **These shares have stopped moving, and that is checkable rather than assumed.** Over the
 closing forty slices the committee share travelled 0.72 points, never-in-truth 0.37,
@@ -176,6 +182,57 @@ both-ends 0.84 and held-by-nothing 1.93. The last is the widest and is the one t
 first if the axis is ever extended. The series behind these numbers is
 ``cargas/observation-probes/committee-the-whole-axis-20270102T052154.jsonl``, one record per
 slice, and ``scripts/analysis/whether_a_share_has_settled.py`` reads it.
+
+**Every figure above answers for the training population, and the reading population
+answers differently.** The probe that wrote them discarded the population the measurement
+contract states its figures on, which each event it read already carried. It now counts each
+withdrawal into the populations it belongs to and a second whole-axis pass of 2027-01-02,
+``cargas/observation-probes/committee-both-populations-20270102T132938.jsonl``, reports both.
+That pass reproduces the one above **exactly on all 373 slices and all five counters it
+writes**, so the reading population is added beside the training one and nothing about the
+training one moved.
+
+.. list-table:: What is left after a curated inference is withdrawn, by population
+   :header-rows: 1
+   :widths: 40 30 30
+
+   * - after the withdrawal
+     - training, of 4,848,574
+     - reading, of 1,400,703
+   * - nothing at all
+     - 3,674,189 (75.78 %)
+     - 568,321 (40.57 %)
+   * - ``no_data`` alone, which asserts nothing
+     - 902 (0.02 %)
+     - 470 (0.03 %)
+   * - automatic inference only
+     - 774,541 (15.97 %)
+     - 534,927 (38.19 %)
+   * - a measurement: the truth channel holds it
+     - 398,942 (8.23 %)
+     - 296,985 (21.20 %)
+
+The committee share is **9.70 %** on the training population and **1.40 %** on the reading one,
+and the truth channel holds the term at both ends in 7.82 % against 20.14 %. Both columns sum
+to their own total exactly and the fourth row of each reconciles with the truth-set table
+through a counter the two do not share. They are not summed, neither is a share of the other,
+and neither corrects the other: they answer different questions about protein sets that overlap
+and are not nested.
+
+**The reading population's committee share is the one figure here that no release dominates.**
+Release 148 is 4,402 withdrawals of the reading population against its 1,643,150 at risk, 0.27 %
+of its at-risk size where the axis as a whole is 28.89 %, so removing it moves the reading
+population's share from 1.4049 % to 1.3961 %, a hundredth of a point, against the training
+population's fall from 9.6964 % to 2.3566 %. Release 138 does the same at smaller scale, 16.54 %
+committee at 6.08 % presence. The two together are 35.46 % of the training mass and 0.65 % of
+the reading mass. Over the closing forty slices the reading population's committee share
+travelled **0.15 points**, the steadiest figure this record carries; its other three shares
+travelled 1.02, 0.81 and 2.37, comparable to the training population's 0.37, 0.84 and 1.93, and
+at slice 163 of the same run they were still travelling 14.62, 16.69 and 7.69, which is why
+nothing was said about them until the pass closed.
+
+Why release 148 is an outlier in both directions at once is not known. Diagnosing it wants a
+pass that keeps the assigner, the evidence code and the taxon, which this probe does not.
 
 The 10.61 % appears twice, independently: as the committee figure and as the
 truth-set transition. The built store agrees with both, but the two shares it gives are

@@ -4,6 +4,21 @@
 
 ### Added
 
+- **ADR-D77 answers for both populations, and names the release its headline rests on.** A
+  second whole-axis pass of cut 211 read all 373 slices counting each curated withdrawal into
+  the populations it belongs to, and it reproduces the morning's pass exactly on all 373 slices
+  and all five counters, so the reading population is added beside the training one and nothing
+  about the training one moved. On the population every reported measurement is read on there
+  are 1,400,703 withdrawals against 4,848,574 at risk, the committee share is 1.40 per cent
+  against 9.70, the truth channel holds the term at both ends in 20.14 per cent against 7.82,
+  and something survives the withdrawal in 59.4 per cent of cases against 24.2. The record also
+  now carries the counterfactual behind its own headline: release 148, the step to GOA
+  2015-11-10, is 33.89 per cent of the axis's mass at a committee share of 24.01 per cent, and
+  removing it takes the training population's share from 9.6964 to **2.3566 per cent**, below
+  the median of its own releases. That release is 0.27 per cent of its at-risk size in the
+  reading population, where the axis is 28.89 per cent, so the reading population's 1.40 per
+  cent is the one figure no release dominates: removing 148 moves it by a hundredth of a point.
+
 - **The review record names the three classes whose population its own rule decides**
   (`protea/core/observation_model/review_record.py`,
   `protea/core/observation_model/shares.py`). Rule 10 maps a step's sequence state straight
