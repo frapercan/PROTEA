@@ -4,6 +4,24 @@
 
 ### Added
 
+- **The review record names the three classes whose population its own rule decides**
+  (`protea/core/observation_model/review_record.py`,
+  `protea/core/observation_model/shares.py`). Rule 10 maps a step's sequence state straight
+  onto a primary class, and the sequence is known at both ends exactly when the protein is in
+  Swiss-Prot at both ends, which is the reading population's own predicate: on the presence
+  store of cut 211 the sequence md5 is recorded on exactly the 739,750 runs that are in
+  Swiss-Prot, of 3,754,677, with no exceptions either way. So `instrument:signature_release`
+  holds every pair of itself in the reading population, `world:sequence_change` and
+  `unresolved` hold none, by their rule rather than by the data, and the store shows it:
+  across the four instances of the cut axis the signature class is equal to the pair in all
+  eight cells of gain and loss. Their shares therefore differ between the two populations by
+  the denominator alone, 9.87 per cent of at-risk loss pairs against 15.46 per cent of read
+  ones being the same 2,811,670 pairs, and a reader who takes that for a finding is reading
+  arithmetic. `commensurable` already refused the comparison, as it refuses any comparison
+  across populations; what is added is the reason, carried in the record beside the classes
+  and pinned to the mapping that makes it true rather than to a count that would be zero on
+  both sides of this scenario.
+
 - **A reader that says whether a share has stopped moving**
   (`scripts/analysis/whether_a_share_has_settled.py`). The committee probe writes one line
   per slice, and this reads that series instead of its final table. It prints the movement of
