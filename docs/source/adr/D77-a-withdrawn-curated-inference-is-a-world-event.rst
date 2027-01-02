@@ -237,9 +237,10 @@ nothing was said about them until the pass closed.
 obvious explanation.** ``step_instrument_state.parquet`` records what the instrument did at each
 step, and the step the probe calls 148 carries 166 named blocks against a median of 182 over the
 85 steps of instance 211, 11 bulk retractions, 15 ontology bulk changes and 3 mapping bulk
-changes. It is not among the six steps with the most named blocks, which are 211, 180, 205, 181,
-192 and 140. Whatever concentrates a third of the axis's curated withdrawals there, it is not a
-declared instrument event of that step.
+changes. It is not among the six steps with the most named blocks, which that table indexes by
+their later end as 211, 180, 205, 181, 192 and 140, the probe's 210, 179, 204, 180, 191 and 139.
+Whatever concentrates a third of the axis's curated withdrawals there, it is not a declared
+instrument event of that step.
 
 **The built store concentrates the same step, by a different grain and a different code path.**
 ``attribution_joint_counts.parquet`` counts transitions rather than pairs and all losses rather
