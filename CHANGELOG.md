@@ -64,6 +64,22 @@
 
 ### Fixed
 
+- **A statement that survives only as inference is its own case in ADR-D77**
+  (`docs/source/adr/D77-a-withdrawn-curated-inference-is-a-world-event.rst`). The whole-axis
+  reading reported three cases and one of the three was wrong: it counted the 902 pairs held by
+  `no_data` alone as inference, and `no_data` asserts nothing, being a declaration of absence.
+  There are four cases and they sum to 4,848,574 exactly: nothing at all 75.78 %, `no_data`
+  alone 0.02 %, **automatic inference only 15.97 %** (774,541 pairs, not the 775,443 first
+  stated), and a measurement 8.23 %. The third is now named rather than folded into either
+  neighbour, for a reason the record states: a term that only the electronic or phylogenetic
+  channels still assert is a term the annotation database still carries, so calling it gone
+  understates what a reader of that database finds, while calling it held lets a prediction
+  count as knowledge, which is the equation `CHANNELS` exists to refuse. The strong reading,
+  that the statement went, therefore holds for **75.80 %**, not the 91.77 % three cases would
+  give and not the 92.21 % first quoted from three releases. The class itself is unchanged: a
+  withdrawal whose term survives as inference is still the curated channel withdrawing its own
+  inference.
+
 - **ADR-D77 now reports the whole axis, and corrects its own amendment**
   (`docs/source/adr/D77-a-withdrawn-curated-inference-is-a-world-event.rst`). All 85 steps and
   all 373 slices of cut 211 were read, 4,848,574 curated retraction losses over 6.17 hours, in
