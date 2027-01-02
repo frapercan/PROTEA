@@ -4,6 +4,18 @@
 
 ### Added
 
+- **A reader that says whether a share has stopped moving**
+  (`scripts/analysis/whether_a_share_has_settled.py`). The committee probe writes one line
+  per slice, and this reads that series instead of its final table. It prints the movement of
+  each share over the closing 10, 40 and 100 slices, because a share still travelling over
+  the last 40 belongs to the window rather than to the phenomenon; the five releases that
+  carry the most withdrawals with their own shares beside the pooled one, because slices and
+  releases differ in size by orders of magnitude and a pooled share is therefore a
+  mass-weighted average; and the per-release quartiles beside the unweighted mean. When the
+  unweighted mean and the mass-weighted aggregate disagree, the aggregate is a composition
+  and the median is the rate, and a record quoting one while reading it as the other is
+  quoting a number it does not have.
+
 - **The committee probe resumes from its checkpoint instead of re-reading what it has
   already read** (`scripts/analysis/committee_behind_a_retraction.py`, `--resume`). A power
   cut killed the complete reading of the cut-211 axis at slice 279 of 373, four hours and
