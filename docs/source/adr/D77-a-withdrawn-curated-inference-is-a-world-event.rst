@@ -105,17 +105,61 @@ the share the decision rests on sits **sixteen points below the figure this reco
 and twenty-three below the one offered to strengthen it**. A wider window is not a whole one,
 and reading one as the other is the same mistake in a larger size.
 
-**Read whole, the outcome has three cases and not two, which is better than either figure.**
-After a curated inference is withdrawn, nothing holds the term in **75.78 %**; only
-electronic channels hold it in **15.99 %** (orthology 4.04 %, signature 3.98 %, reviewed
-field with signature 2.46 %, phylogenetic 1.26 %, and smaller combinations); and **a
-measurement holds it in 8.23 %**, 398,942 cases. That last figure arrives twice from tables
-that share no counter: the truth set holds the term at the later end in 379,129 + 19,813 =
-398,942, and ``truth`` is among the holders afterwards in 398,942. So in about one withdrawal
-in twelve the statement did not leave the world at all, because the curated channel dropped
-an inference a measurement already carried. **This is the refinement this record defers
-below**, and the probe reaches it even though the store does not, because the probe reads the
-truth group's state at both ends while ``EventInputs`` does not carry it.
+**Read whole, the outcome has four cases and not two.** After a curated inference is
+withdrawn:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 18 18 18
+
+   * - what holds the term afterwards
+     - pairs
+     - share
+     - reading
+   * - nothing at all
+     - 3,674,189
+     - 75.78 %
+     - the statement is gone
+   * - ``no_data`` alone, which asserts nothing
+     - 902
+     - 0.02 %
+     - the statement is gone
+   * - automatic inference only
+     - 774,541
+     - 15.97 %
+     - **the statement survives as inference**
+   * - a measurement, with or without others
+     - 398,942
+     - 8.23 %
+     - the statement was measured
+
+The four sum to 4,848,574 exactly. The last arrives twice from tables that share no counter:
+the truth set holds the term at the later end in 379,129 + 19,813 = 398,942, and ``truth`` is
+among the holders afterwards in 398,942. So in about one withdrawal in twelve the statement
+did not leave the world at all, because the curated channel dropped an inference a measurement
+already carried. **This is the refinement this record defers below**, and the probe reaches it
+even though the store does not, because the probe reads the truth group's state at both ends
+while ``EventInputs`` does not carry it.
+
+**The third case is a category and not a rounding of the other two, and the reason is this
+thesis's own.** A term that only ``phylogenetic``, ``orthology_electronic``,
+``signature_electronic`` or ``reviewed_field_electronic`` still asserts is a term the
+annotation database still carries, so counting it as gone understates what a reader querying
+that database would find. And what carries it is an automatic inference, so counting it as
+held lets a prediction count as knowledge, which is the one equation this model exists to
+refuse: ``CHANNELS`` separates ``truth`` from those four precisely because a measurement and
+an inference are not the same event. Either collapse flatters or starves the same 774,541
+pairs. The positive statement is shorter than both: **after this kind of withdrawal the
+statement survives only as inference in 15.97 % of cases**, which is the state our own
+predictions are in, and a reading that cannot name it cannot measure a prediction against a
+database that contains predictions.
+
+This does not reopen the class. A withdrawal whose term survives only as inference is still
+the curated channel withdrawing its own inference, which is what the class names and why it
+sits in the world family. What the four cases change is what a reader may conclude from the
+class: the strong reading, that the statement went, holds for 75.80 % and not for the 91.77 %
+that the first two cases plus the third would give, nor for the 92.21 % this record first
+quoted from three releases.
 
 **And the pooled share is a composition, not a rate.** Five releases carry 75.36 % of every
 withdrawal on the axis: 148 with 33.89 % of the mass at a committee share of 24.01 %, 175 with
