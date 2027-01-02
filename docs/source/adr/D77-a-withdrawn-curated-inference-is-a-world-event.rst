@@ -85,11 +85,53 @@ release 175 alone carries 47.6 % of the reading above at 0.18 % while release 14
 42.4 % at 23.79 %: a pooled 10.61 % is the average of two releases that disagree by a
 factor of 132, and release 175 appears in no other probe. Depth is not the driver, which
 the same release read twice shows: release 148 moves 23.79 % to 24.03 % when its sample
-nearly doubles from six slices to forty. What the wider reading does not touch is the
-direction, and it strengthens the one share the decision rests on: the withdrawn
-statement is held by nothing afterwards in 98.97 % of the wider window against 92.21 %
-here. The figures below are this window's, and the record no longer offers them as the
-phenomenon's.
+nearly doubles from six slices to forty. The figures below are this window's, and the
+record no longer offers them as the phenomenon's. The paragraph that followed this one
+said the wider reading strengthened the share the decision rests on; the whole axis has
+since been read and it does not, which the next paragraphs state.
+
+**The whole axis has been read.** All 85 steps and all 373 slices of cut 211,
+**4,848,574 curated retraction losses**, 6.17 hours, in a run a power cut interrupted at
+slice 279 and a resume finished from its per-slice checkpoint. Against the window above the
+committee share goes 10.61 % to **9.70 %**, never-in-truth 86.81 % to 82.08 %, both-ends
+2.56 % to **7.82 %**, the fourth cell 0.02 % to **0.41 %**, and held-by-nothing 92.21 % to
+**75.78 %**.
+
+**That last move corrects this record's own amendment, which over-claimed.** The amendment
+above named the three-release figures as properties of a window and then offered the
+ten-release 98.97 % as a confirmation of the direction. The whole axis gives 75.78 %, so the
+98.97 % was a property of ten releases exactly as the 92.21 % was a property of three, and
+the share the decision rests on sits **sixteen points below the figure this record quotes
+and twenty-three below the one offered to strengthen it**. A wider window is not a whole one,
+and reading one as the other is the same mistake in a larger size.
+
+**Read whole, the outcome has three cases and not two, which is better than either figure.**
+After a curated inference is withdrawn, nothing holds the term in **75.78 %**; only
+electronic channels hold it in **15.99 %** (orthology 4.04 %, signature 3.98 %, reviewed
+field with signature 2.46 %, phylogenetic 1.26 %, and smaller combinations); and **a
+measurement holds it in 8.23 %**, 398,942 cases. That last figure arrives twice from tables
+that share no counter: the truth set holds the term at the later end in 379,129 + 19,813 =
+398,942, and ``truth`` is among the holders afterwards in 398,942. So in about one withdrawal
+in twelve the statement did not leave the world at all, because the curated channel dropped
+an inference a measurement already carried. **This is the refinement this record defers
+below**, and the probe reaches it even though the store does not, because the probe reads the
+truth group's state at both ends while ``EventInputs`` does not carry it.
+
+**And the pooled share is a composition, not a rate.** Five releases carry 75.36 % of every
+withdrawal on the axis: 148 with 33.89 % of the mass at a committee share of 24.01 %, 175 with
+21.47 % at 0.25 %, 156 with 9.29 % at 0.42 %, 146 with 7.06 % at 0.16 %, and 205 with 3.65 %
+at 5.67 %. Over the 83 releases carrying at least a thousand withdrawals the median is
+**3.74 %** and the unweighted mean 5.90 %, against the mass-weighted 9.70 %. So *of all
+curated withdrawals on this axis, 9.7 % coincide with a truth loss* is true, and *a curated
+withdrawal coincides with a truth loss 9.7 % of the time* is false: the release in the middle
+is at 3.74 %, and the spread runs from 0.16 % to 27.26 %.
+
+**These shares have stopped moving, and that is checkable rather than assumed.** Over the
+closing forty slices the committee share travelled 0.72 points, never-in-truth 0.37,
+both-ends 0.84 and held-by-nothing 1.93. The last is the widest and is the one to re-read
+first if the axis is ever extended. The series behind these numbers is
+``cargas/observation-probes/committee-the-whole-axis-20270102T052154.jsonl``, one record per
+slice, and ``scripts/analysis/whether_a_share_has_settled.py`` reads it.
 
 The 10.61 % appears twice, independently: as the committee figure and as the
 truth-set transition. The built store agrees with both, but the two shares it gives are
@@ -278,8 +320,17 @@ above are a projection over the existing counts, exact because the reclassified 
 are identified by columns the store already carries, and they are not a substitute for
 the rebuild.
 
-**What this does not do.** It does not distinguish the 86.8 % of withdrawals that
-measurement never corroborated from the 2.6 % it did. That split needs the truth
-group's state at both ends, which ``EventInputs`` does not hold and which the
-assembler would have to fill. It is a refinement of this class, not a reason to delay
-it, and the figures to judge it by are in this record.
+**What this does not do.** It does not distinguish the withdrawals that measurement never
+corroborated from the ones it did. That split needs the truth group's state at both ends,
+which ``EventInputs`` does not hold and which the assembler would have to fill. It is a
+refinement of this class, not a reason to delay it, and the figures to judge it by are in
+this record.
+
+**Its size is now measured, which it was not when this was written.** The class still does
+not carry the split, but the probe does, because it reads the truth state at both ends
+directly. On the whole axis a measurement holds the term after the withdrawal in **8.23 %**
+of 4,848,574 cases, 398,942 of them, against the 2.56 % this paragraph first quoted from a
+three-release window. So the refinement is worth about one withdrawal in twelve rather than
+one in thirty-nine, and an assembler that fills the truth state at both ends would separate
+398,942 cases rather than the roughly 124,000 that the window's share projects onto the
+same axis.

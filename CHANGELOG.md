@@ -64,6 +64,24 @@
 
 ### Fixed
 
+- **ADR-D77 now reports the whole axis, and corrects its own amendment**
+  (`docs/source/adr/D77-a-withdrawn-curated-inference-is-a-world-event.rst`). All 85 steps and
+  all 373 slices of cut 211 were read, 4,848,574 curated retraction losses over 6.17 hours, in
+  a run a power cut interrupted at slice 279 and a resume finished from its checkpoint. The
+  committee share holds at 9.70 % against the record's 10.61 %, but **the share the decision
+  rests on does not**: nothing holds the term afterwards in 75.78 %, not the 92.21 % the record
+  quotes and not the 98.97 % yesterday's amendment offered as a confirmation of the direction.
+  That amendment named three releases as a window and then read ten as the whole, which is the
+  same mistake in a larger size, and the record now says so. Read whole the outcome has three
+  cases rather than two: nothing holds it in 75.78 %, only electronic channels in 15.99 %, and
+  **a measurement still holds it in 8.23 %**, 398,942 cases that reconcile exactly across two
+  tables sharing no counter. That last is the refinement the record defers, and its size is now
+  known. The pooled share is also shown to be a composition and not a rate: five releases carry
+  75.36 % of every withdrawal on the axis and the median release sits at 3.74 %, so *of all
+  withdrawals, 9.7 % coincide with a truth loss* is true while *a withdrawal coincides with a
+  truth loss 9.7 % of the time* is false. All four shares moved less than two points over the
+  closing forty slices, which the per-slice series makes checkable rather than assumed.
+
 - **ADR-D77 quoted one window's shares as the phenomenon's rate, and omitted the one cell
   that contradicts its conclusion**
   (`docs/source/adr/D77-a-withdrawn-curated-inference-is-a-world-event.rst`). Audited
