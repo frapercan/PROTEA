@@ -233,8 +233,24 @@ travelled 1.02, 0.81 and 2.37, comparable to the training population's 0.37, 0.8
 at slice 163 of the same run they were still travelling 14.62, 16.69 and 7.69, which is why
 nothing was said about them until the pass closed.
 
-Why release 148 is an outlier in both directions at once is not known. Diagnosing it wants a
-pass that keeps the assigner, the evidence code and the taxon, which this probe does not.
+**Release 148 is an ordinary step by every declared instrument measure, which rules out the
+obvious explanation.** ``step_instrument_state.parquet`` records what the instrument did at each
+step, and the step the probe calls 148 carries 166 named blocks against a median of 182 over the
+85 steps of instance 211, 11 bulk retractions, 15 ontology bulk changes and 3 mapping bulk
+changes. It is not among the six steps with the most named blocks, which are 211, 180, 205, 181,
+192 and 140. Whatever concentrates a third of the axis's curated withdrawals there, it is not a
+declared instrument event of that step.
+
+**The built store concentrates the same step, by a different grain and a different code path.**
+``attribution_joint_counts.parquet`` counts transitions rather than pairs and all losses rather
+than curated withdrawals, and on instance 211's cut axis it makes that step the densest of the
+85: 3,019,170 loss transitions of the training population, 10.98 % of the axis, against
+245,673 of the reading population, **8.14 %** where the axis as a whole is 64.49 %. Two tables
+built by different code, counting different things, agree that this step is both the largest and
+the one the reading population is least present in.
+
+Why it is an outlier in both directions at once is still not known. Diagnosing it wants a pass
+that keeps the assigner, the evidence code and the taxon, which this probe does not.
 
 The 10.61 % appears twice, independently: as the committee figure and as the
 truth-set transition. The built store agrees with both, but the two shares it gives are
