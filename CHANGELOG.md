@@ -64,6 +64,19 @@
 
 ### Fixed
 
+- **The tier-move probe names its population too** (`scripts/analysis/evidence_tier_moves.py`).
+  The same gap the committee probe had: the loop restricts each step to truth-only members at
+  the earlier end, which is `at_risk`, while every event it reads already carries
+  `swissprot_same_sequence`, and it reported one of the two without saying which. It now counts
+  each tier event into the populations it belongs to and prints all six tables plus the standing
+  examples for each. Unlike the committee probe's, this reading is not lopsided: over the first
+  three slices of releases 148 and 205 the reading population holds 288 of 876 tier events,
+  **32.9 %**, against about two per cent for curated retraction losses on a short prefix, which
+  is what an event happening on curated and reviewed entries should look like. No figure of
+  ADR-D78 changes, because that record's numbers come from the store's own
+  `attribution_counts.parquet`, which carries a `population` column and which the record already
+  reports both ways; this was a tool that could not say what it had measured.
+
 - **The committee probe counts both populations, and a prefix turns out to be empty of one**
   (`scripts/analysis/committee_behind_a_retraction.py`,
   `scripts/analysis/whether_a_share_has_settled.py`). Every event the probe reads already
