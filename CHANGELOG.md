@@ -12,8 +12,10 @@
   are 1,400,703 withdrawals against 4,848,574 at risk, the committee share is 1.40 per cent
   against 9.70, the truth channel holds the term at both ends in 20.14 per cent against 7.82,
   and something survives the withdrawal in 59.4 per cent of cases against 24.2. The record also
-  now carries the counterfactual behind its own headline: release 148, the step to GOA
-  2015-11-10, is 33.89 per cent of the axis's mass at a committee share of 24.01 per cent, and
+  now carries the counterfactual behind its own headline: release 148, which names the step from
+  GOA 2015-11-10 to GOA 2015-12-08 because this probe labels a step by the release it starts at
+  while the built store indexes the same step by its later end as 149, is 33.89 per cent of the
+  axis's mass at a committee share of 24.01 per cent, and
   removing it takes the training population's share from 9.6964 to **2.3566 per cent**, below
   the median of its own releases. That release is 0.27 per cent of its at-risk size in the
   reading population, where the axis is 28.89 per cent, so the reading population's 1.40 per

@@ -94,10 +94,10 @@ since been read and it does not, which the next paragraphs state.
 **4,848,574 curated retraction losses of the training population**, 6.17 hours, in a run a
 power cut interrupted at slice 279 and a resume finished from its per-slice checkpoint. Every
 figure in this paragraph and the four that follow it is the training population's, which this
-record did not say when it first wrote them and which the reading below makes necessary. Against the window above the
-committee share goes 10.61 % to **9.70 %**, never-in-truth 86.81 % to 82.08 %, both-ends
-2.56 % to **7.82 %**, the fourth cell 0.02 % to **0.41 %**, and held-by-nothing 92.21 % to
-**75.78 %**.
+record did not say when it first wrote them and which the reading below makes necessary.
+Against the window above the committee share goes 10.61 % to **9.70 %**, never-in-truth
+86.81 % to 82.08 %, both-ends 2.56 % to **7.82 %**, the fourth cell 0.02 % to **0.41 %**,
+and held-by-nothing 92.21 % to **75.78 %**.
 
 **That last move corrects this record's own amendment, which over-claimed.** The amendment
 above named the three-release figures as properties of a window and then offered the
@@ -171,9 +171,11 @@ at 5.67 %. Over the 83 releases carrying at least a thousand withdrawals the med
 curated withdrawals on this axis, 9.7 % coincide with a truth loss* is true, and *a curated
 withdrawal coincides with a truth loss 9.7 % of the time* is false: the release in the middle
 is at 3.74 %, and the spread runs from 0.16 % to 27.26 %. **One release carries three
-quarters of the level as well as a third of the mass**: remove 148, the step to GOA
-2015-11-10, and the committee share of the remaining 3,205,424 withdrawals is
-**2.3566 %**, below the median of its own releases. The 9.70 % is that release and a
+quarters of the level as well as a third of the mass**: remove 148 and the committee share of
+the remaining 3,205,424 withdrawals is **2.3566 %**, below the median of its own releases. This
+probe names a step by the release it starts at, so 148 is the step from GOA 2015-11-10 to GOA
+2015-12-08, which the built store indexes by its later end as 149; read as the end it would
+name the wrong month. The 9.70 % is that release and a
 background of about two and a third per cent.
 
 **These shares have stopped moving, and that is checkable rather than assumed.** Over the
